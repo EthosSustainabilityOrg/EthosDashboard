@@ -76,7 +76,10 @@ export async function PATCH(
       .from('applications')
       .select('application_id, projects!inner ( project_type_id )')
       .eq('user_id', appData.user_id)
-      .eq('status', 'Approved');
+      .eq('status', 'Approved')
+      // A closed project is not active (decided 2026-10-29). Needs the !inner join above:
+      // with a plain embed this filter would null the embed instead of dropping the row.
+      .is('projects.closed_at', null);
 
     if (activeError || !activeApps) {
       return NextResponse.json(

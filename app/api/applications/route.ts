@@ -425,6 +425,9 @@ export async function POST(req: NextRequest): Promise<NextResponse<ApiResponse<A
       .select('application_id, project_id, status, projects!inner ( project_type_id )')
       .eq('user_id', auth.userId)
       .eq('status', 'Approved')
+      // A closed project is not active (decided 2026-10-29). Closing rejects only pending
+      // applications, so approved ones on a closed project would otherwise count forever.
+      .is('projects.closed_at', null)
       .returns<RawUserApp[]>();
 
     if (approvedError) {
