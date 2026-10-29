@@ -91,13 +91,14 @@ Seeded reference table for officer seats.
 | `chapter_id` | `UUID NULL` | `NULL` means an org-standard position. Non-null means a position this one chapter invented. |
 | `position_name` | `VARCHAR(80)` | |
 | `is_required` | `BOOLEAN` | required for chapter recognition |
-| `is_lead_eligible` | `BOOLEAN` | can hold the Chapter Lead designation |
 | `sort_order` | `INTEGER` | |
 
 Seeded org-standard rows (`chapter_id IS NULL`):
 
-- President — required, lead-eligible
-- Vice President — required, lead-eligible
+- Chapter Head — required. Above President; communication and leadership between HQ
+  and the chapter. Called Chapter Lead in the HQ docs. May be held by the President
+- President — required
+- Vice President — required
 - Secretary — required
 - Treasurer — required
 - Outreach Coordinator — required
@@ -117,28 +118,29 @@ Who holds which seat, in which chapter, for which term.
 | `chapter_id` | `UUID NOT NULL` | FK chapters |
 | `user_id` | `UUID NOT NULL` | FK users |
 | `position_id` | `INTEGER NOT NULL` | FK chapter_positions |
-| `is_chapter_lead` | `BOOLEAN NOT NULL DEFAULT false` | the HQ-facing contact |
 | `term_start` | `DATE NOT NULL` | |
-| `term_end` | `DATE NULL` | null means currently serving |
+| `term_end` | `DATE NOT NULL` | set at approval; terms expire automatically (decision 5) |
+| `ended_at` | `DATE NULL` | set when a term ends early (resignation, removal) |
 | `appointed_by` | `UUID NULL` | FK users, who approved this |
 
 Constraints that matter:
 
 ```sql
--- Exactly one current chapter lead per chapter.
-CREATE UNIQUE INDEX chapter_officers_one_lead
-  ON public.chapter_officers (chapter_id)
-  WHERE is_chapter_lead AND term_end IS NULL;
-
--- One current holder per required seat.
-CREATE UNIQUE INDEX chapter_officers_one_per_required_seat
+-- One current holder per seat, Chapter Head included.
+CREATE UNIQUE INDEX chapter_officers_one_per_seat
   ON public.chapter_officers (chapter_id, position_id)
-  WHERE term_end IS NULL;
+  WHERE ended_at IS NULL;
 ```
 
-The Chapter Lead Training Guide says the Chapter Lead "may be the President or another
-designated officer," which is why `is_chapter_lead` is its own flag rather than being
-inferred from the President seat.
+"Current" means `ended_at IS NULL AND term_end >= CURRENT_DATE`. The index can only use
+`ended_at`, because a partial index predicate cannot reference `CURRENT_DATE`; an
+expired-but-not-ended row therefore still blocks a new holder until it is ended. The
+approval path must end any expired row for the seat before inserting, in the same
+transaction.
+
+Chapter Head is a seat, not a flag on another seat (decided 2026-10-29). The same user
+may hold Chapter Head and President at once, as two rows; nothing prevents one user
+holding several seats.
 
 ### New: `position_capabilities`
 
@@ -154,7 +156,8 @@ Capability vocabulary (draft):
 | Capability | Meaning |
 |---|---|
 | `chapter.manage_officers` | appoint and end officer terms |
-| `chapter.manage_members` | add, remove, verify chapter membership |
+| `chapter.manage_members` | add and remove chapter members |
+| `chapter.verify_members` | confirm a signup really belongs to the chapter (decision 7) |
 | `chapter.submit_proposal` | send a project proposal to HQ |
 | `chapter.edit_budget` | edit proposal budget lines |
 | `chapter.request_funds` | ask HQ for money |
@@ -170,8 +173,9 @@ Seeded mapping:
 
 | Position | Capabilities |
 |---|---|
+| Chapter Head | `post_announcement` (draft). Its job is HQ-to-chapter communication, which is mostly not a capability. While the President seat is empty it acts with the President's capabilities (decision 5) |
 | President | all of the above |
-| Vice President | everything except `manage_officers` and `edit_budget` |
+| Vice President | everything except `manage_officers`, `edit_budget` and `verify_members`; acts with the President's capabilities when both President and Chapter Head are empty |
 | Secretary | `record_minutes`, `take_attendance`, `post_announcement` |
 | Treasurer | `edit_budget`, `request_funds`, `submit_financial_report` |
 | Outreach Coordinator | `manage_members`, `post_announcement` |
@@ -220,8 +224,7 @@ mechanism serves "I want to be Treasurer."
 | `request_id` | `UUID PK` | |
 | `user_id` | `UUID NOT NULL` | |
 | `chapter_id` | `UUID NOT NULL` | may be a chapter the user is not yet in |
-| `position_id` | `INTEGER NOT NULL` | |
-| `wants_chapter_lead` | `BOOLEAN NOT NULL DEFAULT false` | |
+| `position_id` | `INTEGER NOT NULL` | Chapter Head is requested like any other seat |
 | `reason` | `TEXT` | why they want it, shown to the reviewer |
 | `status` | `VARCHAR(20)` | `Pending`, `Approved`, `Denied`, `Withdrawn` |
 | `reviewed_by` / `reviewed_at` / `review_note` | | |
@@ -293,7 +296,8 @@ The Secretary's job has no tables today.
 `Absent`, `Excused`).
 
 The monthly HQ Chapter Leads Meeting is recorded as a `HQ Chapter Leads` meeting whose
-attendance rows are the chapter leads. Lead attendance is one of the compliance signals.
+attendance rows are the Chapter Heads. Chapter Head attendance is one of the compliance
+signals.
 
 ### New: `chapter_fund_requests`
 
@@ -311,7 +315,7 @@ and would silently drift. A SQL view or a single API endpoint answers:
 
 - did an `Event` activity complete this month, with its report in
 - did a `Fundraiser` activity complete this month, with its report in
-- did the chapter lead attend this month's HQ Chapter Leads Meeting
+- did the Chapter Head attend this month's HQ Chapter Leads Meeting
 - are any proposals or reports overdue
 - is the semester impact report in, once the term closes
 
@@ -343,7 +347,10 @@ export type ResolvedCaller = AuthedUser & {
 ```
 
 One additional query joining `chapter_officers` to `position_capabilities`, filtered to
-`term_end IS NULL`. Board short-circuits to all capabilities without the join.
+current rows (`ended_at IS NULL AND term_end >= CURRENT_DATE`). Board short-circuits to
+all capabilities without the join. Acting authority (decision 5) is resolved here too: a
+Chapter Head or Vice President gains the President's capabilities only while the seats
+above them are empty.
 
 Capability checks are chapter-scoped, so the helper takes the target chapter:
 
@@ -373,13 +380,19 @@ AS $$
     JOIN public.position_capabilities pc ON pc.position_id = co.position_id
     WHERE co.user_id = auth.uid()
       AND co.chapter_id = target_chapter
-      AND co.term_end IS NULL
+      AND co.ended_at IS NULL
+      AND co.term_end >= CURRENT_DATE
       AND pc.capability = cap
   ) OR public.current_org_role_id() = 3;
 $$;
 ```
 
 Fail-closed by construction: a user with no officer row gets `false`, not `NULL`.
+
+This helper does not yet model acting authority (decision 5). It must, or RLS and the
+API resolver will disagree about what an acting Chapter Head or Vice President can do.
+Write it once in SQL and have the API resolver call it, rather than implementing the
+succession rule twice.
 
 ### What happens to `org_role_id`
 
@@ -465,6 +478,8 @@ funnel, and a 3-active cap that make no sense for "we held a bake sale." The cos
 adjacent concepts that a future reader could confuse, which the nullable link mitigates
 by making the relationship explicit.
 
+**Decided 2026-10-29: own table**, `chapter_activities`, with a nullable `project_id` link.
+
 **2. Who reviews a role request?**
 A chapter-head request from outside the chapter has no in-chapter reviewer, so HQ must
 review it. For other officer seats the natural reviewer is the sitting President. But
@@ -481,6 +496,10 @@ is Board review load, which grows with the number of chapters. Reviewer is Board
 **3. Does the 3-active-project cap survive?**
 It is currently enforced at approval. In a chapter-centred model, is a member capped on
 chapter activities, on HQ projects, on both, or neither?
+
+**Decided 2026-10-29: the cap stays, on projects only.** Chapter activities are not
+capped. The existing enforcement in `POST /api/applications` and the approve route is
+unchanged, and closed projects no longer count toward it (issue #2).
 
 **4. What actually changes when a chapter goes `Standalone`?**
 The word implies managing their own funds. Concretely: do their proposals stop needing
@@ -521,12 +540,38 @@ Do terms auto-expire on a date? What does a chapter with no sitting President lo
 in the app on the first day of the school year, and who can act for it? Leaving this
 unanswered means a chapter can silently lose its ability to submit anything.
 
+**Decided 2026-10-29 (Technical Director):**
+
+- **Terms expire automatically.** `term_end` is set when a seat is approved, and a row
+  past its `term_end` stops granting capabilities without anyone acting. **Still open:**
+  the default end date. School years end at different times, so it is either set per
+  approval by Board or derived from a per-chapter date. Needs an answer before Phase 1
+  ships the approval screen.
+- **Chapter Head is its own seat, above President.** Its sole responsibility is
+  communication and leadership between HQ and the chapter. The same person may hold both
+  Chapter Head and President. The HQ docs call this role the Chapter Lead
+  (`docs/org/03_chapter_lead_training_guide.md:38`); this plan uses Chapter Head. See the
+  `chapter_positions` and `chapter_officers` sections.
+- **Acting authority when the President seat is empty:** the Chapter Head acts for the
+  chapter, then the Vice President if there is no Chapter Head. If both are empty, the
+  chapter cannot act until Board approves a role request, which Board reviews anyway
+  (decision 2). The VP step matches `docs/org/02_officer_roles.md:183`.
+
 **6. Are dues in scope for the app at all?**
 The Overview says chapters may collect dues and that all funds route to the HQ account.
 Nothing in this plan tracks dues. If dues need to be visible in the dashboard, that is
 another table and probably another compliance signal.
 
+**Decided 2026-10-29 (Technical Director): no dues for any Ethos member.** Nothing in
+the app tracks dues. This overrides `docs/org/01_overview.md:22`, which says chapters may
+collect them; record it in the gaps list in `docs/org/00_index.md` alongside the
+self-raised budget override.
+
 **7. Chapter membership verification.**
 Signup asks which chapter a member belongs to. Someone has to confirm they really are in
 that club. Is that the President, the Outreach Coordinator, or HQ? Until this is
 answered, `chapter.manage_members` has no defined holder for the verification step.
+
+**Decided 2026-10-29: the President verifies.** Verification gets its own capability,
+`chapter.verify_members`, held by the President only, so the Outreach Coordinator keeps
+`manage_members` for day-to-day membership work without confirming who belongs.
