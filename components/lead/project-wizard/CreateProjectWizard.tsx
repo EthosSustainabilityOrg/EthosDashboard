@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createBrowserClient } from '@supabase/ssr';
 import { reconcileChildren } from '@/lib/project-children-sync';
+import { PAST_SHIFT_MESSAGE, startsInPast } from '@/lib/shift-time';
 import type { ApiResponse } from '@/types/api';
 import type { Chapter } from '@/types/chapters';
 import type { Project, ProjectType } from '@/types/projects';
@@ -225,6 +226,10 @@ export function CreateProjectWizard({
       validate: (shift) => {
         if (shift.end_datetime <= shift.start_datetime) {
           throw new Error('End time must be after start time');
+        }
+        // Rechecked at save: a shift added an hour ago may have started since.
+        if (startsInPast(shift.start_datetime)) {
+          throw new Error(`${PAST_SHIFT_MESSAGE}. Change or remove the shift that has already started.`);
         }
       },
       toPayload: (shift) => ({

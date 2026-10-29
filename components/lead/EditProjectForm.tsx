@@ -13,6 +13,7 @@ import { Select } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
 import { Toggle } from '@/components/ui/Toggle';
 import { formatDate } from '@/lib/format-date';
+import { PAST_SHIFT_MESSAGE, startsInPast } from '@/lib/shift-time';
 
 type EditProjectFormProps = {
   project: Project;
@@ -191,6 +192,11 @@ export function EditProjectForm({ project, shifts, roles }: EditProjectFormProps
       return;
     }
 
+    if (startsInPast(newShift.start_datetime)) {
+      setError(PAST_SHIFT_MESSAGE);
+      return;
+    }
+
     const headers = await getAuthHeaders();
 
     const response = await fetch(`/api/projects/${project.project_id}/shifts`, {
@@ -226,6 +232,11 @@ export function EditProjectForm({ project, shifts, roles }: EditProjectFormProps
 
     if (draft.end_datetime <= draft.start_datetime) {
       setError('End time must be after start time');
+      return;
+    }
+
+    if (startsInPast(draft.start_datetime)) {
+      setError(PAST_SHIFT_MESSAGE);
       return;
     }
 

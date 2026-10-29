@@ -463,6 +463,7 @@ Add a shift to a project.
   "notes": null
 }
 ```
+**Logic:** Cannot create a shift with start_datetime in the past (decided 2026-10-29). Times are timezone-less wall-clock values, so the client checks precisely and the server only refuses times past in every timezone; see `lib/shift-time.ts`
 **Response:** Created shift object
 **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, VALIDATION_ERROR
 
@@ -472,7 +473,7 @@ Add a shift to a project.
 Update a shift.
 **Auth:** Required. Project Lead (own) or Board.
 **Request body:** Any subset of shift fields
-**Logic:** Cannot edit shifts with start_datetime in the past
+**Logic:** Cannot edit shifts with start_datetime in the past, and cannot move start_datetime into the past (VALIDATION_ERROR)
 **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, VALIDATION_ERROR, CONFLICT (shift already passed)
 
 ---

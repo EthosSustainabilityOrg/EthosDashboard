@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/Input';
 import { Textarea } from '@/components/ui/Textarea';
 import type { WizardShift } from './CreateProjectWizard';
 import { formatDate } from '@/lib/format-date';
+import { PAST_SHIFT_MESSAGE, startsInPast } from '@/lib/shift-time';
 
 type ShiftsStepProps = {
   shifts: WizardShift[];
@@ -49,6 +50,11 @@ export function ShiftsStep({ shifts, onChange }: ShiftsStepProps) {
 
     if (draft.end_datetime <= draft.start_datetime) {
       setError('End time must be after start time');
+      return;
+    }
+
+    if (startsInPast(draft.start_datetime)) {
+      setError(PAST_SHIFT_MESSAGE);
       return;
     }
 

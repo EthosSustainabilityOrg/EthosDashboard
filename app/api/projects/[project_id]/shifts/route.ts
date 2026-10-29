@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { requireAuth } from '@/lib/api-auth';
+import { isDefinitelyPast, PAST_SHIFT_MESSAGE } from '@/lib/shift-time';
 import type { ApiResponse } from '@/types/api';
 import type { Shift } from '@/types/shifts';
 
@@ -65,6 +66,14 @@ export async function POST(
     if (new Date(body.start_datetime) >= new Date(body.end_datetime)) {
       return NextResponse.json(
         { data: null, error: { code: 'VALIDATION_ERROR', message: 'Start time must be before end time' } },
+        { status: 400 }
+      );
+    }
+
+    // Backstop only: the browser does the precise past check. See lib/shift-time.ts.
+    if (isDefinitelyPast(body.start_datetime)) {
+      return NextResponse.json(
+        { data: null, error: { code: 'VALIDATION_ERROR', message: PAST_SHIFT_MESSAGE } },
         { status: 400 }
       );
     }
