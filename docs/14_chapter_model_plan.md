@@ -543,10 +543,11 @@ unanswered means a chapter can silently lose its ability to submit anything.
 **Decided 2026-10-29 (Technical Director):**
 
 - **Terms expire automatically.** `term_end` is set when a seat is approved, and a row
-  past its `term_end` stops granting capabilities without anyone acting. **Still open:**
-  the default end date. School years end at different times, so it is either set per
-  approval by Board or derived from a per-chapter date. Needs an answer before Phase 1
-  ships the approval screen.
+  past its `term_end` stops granting capabilities without anyone acting. **Term end is
+  June 30, decided 2026-11-03 "for now":** `term_end` is the first June 30 after the
+  approval date, so a seat approved on June 30 itself runs to June 30 of the next year.
+  One org-wide date, not per chapter. Keep the date in one constant so it can change, or
+  become per-chapter, without touching the approval logic.
 - **Chapter Head is its own seat, above President.** Its sole responsibility is
   communication and leadership between HQ and the chapter. The same person may hold both
   Chapter Head and President. The HQ docs call this role the Chapter Lead
