@@ -263,6 +263,17 @@ Never expose raw field names to users. Write "A title is required", not
 - Live at https://ethosdashboard.vercel.app
 - Supabase project: `fwozzqwzkeilelcibype`
 
+### The org repo is public
+`EthosSustainabilityOrg/EthosDashboard` is **public, by choice** (decided 2026-11-09).
+Everything pushed is world-readable and stays in history even if deleted later; removing
+it means a history rewrite across the org repo and the personal fork. The HQ docs in
+`docs/org/` are published deliberately; they are not confidential.
+
+**Before committing, pushing, or posting an issue or comment, flag anything that might be
+confidential and ask first:** personal data about members (all are minors), guardian
+details, signed documents, credentials or keys, internal HQ material not already in
+`docs/org/`, financial records, or anything its source marks private.
+
 ### Two repos — pushing is not shipping
 Work is committed and pushed to the org repo `EthosSustainabilityOrg/EthosDashboard`.
 That is where `origin` points, and where history and review live. The personal account
