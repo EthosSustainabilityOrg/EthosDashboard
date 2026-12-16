@@ -28,7 +28,7 @@
  */
 import { after } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
-import { sendEmail } from '@/lib/resend';
+import { isEmailConfigured, sendEmail } from '@/lib/resend';
 import { sendDirectMessage } from '@/lib/slack';
 import type { NotificationEventType } from '@/types/notifications';
 
@@ -176,10 +176,10 @@ async function deliverEmail(
   body: string,
   to: string,
 ): Promise<void> {
-  // Not configured yet (see Manual setup in docs/SESSION_STATE.md). Record the intent
-  // as a Failed audit row, but do not raise a Board alert per notification: with no key
-  // that would be one system_logs entry for every event in the app.
-  if (!process.env.RESEND_API_KEY) {
+  // Not configured yet: no key, or no sender (see Manual setup in docs/SESSION_STATE.md).
+  // Record the intent as a Failed audit row, but do not raise a Board alert per
+  // notification: unconfigured, that would be one system_logs entry for every event.
+  if (!isEmailConfigured()) {
     await recordChannelRow(userId, eventType, subject, body, 'Email', to, null, 'Failed');
     return;
   }
