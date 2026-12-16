@@ -2,49 +2,44 @@
  * lib/notifications.ts
  * Notification delivery.
  *
- * Every call site that used to insert a single InApp row should call
- * deliverNotification() instead. It writes the in-app row exactly as before and
- * additionally attempts email and Slack delivery, honouring the per-user, per-event
- * toggles in notification_preferences.
+ * Route handlers call notify(). It schedules delivery with Next's after(), so the work
+ * runs once the response has been sent and Vercel keeps the function alive until it
+ * finishes. A bare `void promise` gives no such guarantee on serverless: the invocation
+ * can be frozen as soon as the response is returned, silently dropping the send.
  *
- * One row is written per channel actually attempted, which is what the notifications
- * table is for: it is both the in-app inbox and the delivery audit log. The in-app row
- * is always written first and is never blocked by an external send failing.
+ * For each notification:
+ *  1. The in-app row is written first, always, and is the inbox entry.
+ *  2. Email and Slack are attempted per the recipient's notification_preferences.
+ *  3. One extra row per external channel attempted records the outcome (Sent/Failed).
+ *     Those rows are the delivery audit trail. They are written already-read and the
+ *     inbox route only lists channel = 'InApp', so they never show in the bell.
  *
- * Delivery is best-effort and must never fail the request that triggered it. Callers
- * fire this without awaiting (`void deliverNotification(...)`), matching the existing
- * `void supabaseAdmin.from('notifications').insert(...)` pattern.
+ * Delivery rules, from docs/06_notifications_and_edge_cases.md and 04_infrastructure.md:
+ *  - In-app is always on.
+ *  - Email and Slack follow the per-event toggles. Events with no toggle columns are
+ *    not opt-out and go to both.
+ *  - Slack falls back to email when the user has no slack_user_id.
+ *  - Email retries up to 3 times with exponential backoff. After the final failure the
+ *    Board is alerted through system_logs.
+ *  - Email goes to ethos_email once assigned, else personal_email. A parental consent
+ *    reminder goes to the guardian and never to Slack.
+ *
+ * Delivery never throws and never fails the request that triggered it.
  */
+import { after } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { sendEmail } from '@/lib/resend';
 import { sendDirectMessage } from '@/lib/slack';
+import type { NotificationEventType } from '@/types/notifications';
 
-export type NotificationEventType =
-  | 'Application Received'
-  | 'Application Approved'
-  | 'Application Rejected'
-  | 'Task Assigned'
-  | 'Task Updated'
-  | 'Onboarding Step'
-  | 'Badge Awarded'
-  | 'Role Changed'
-  | 'Announcement'
-  | 'Parental Consent Reminder'
-  | 'General';
+export type { NotificationEventType };
 
 type PreferenceColumns = {
   email: string;
   slack: string;
 };
 
-/**
- * Maps an event type to its notification_preferences columns.
- *
- * 'Onboarding Step', 'Parental Consent Reminder' and 'General' have no toggle columns
- * in migration 020. That is deliberate: onboarding and parental-consent messages are
- * compliance traffic on a platform where every member is a minor, so they are not
- * opt-out. They are treated as always-on for email.
- */
+/** Event type to its notification_preferences columns (migration 020). */
 const PREFERENCE_COLUMNS: Partial<Record<NotificationEventType, PreferenceColumns>> = {
   'Application Received': { email: 'application_received_email', slack: 'application_received_slack' },
   'Application Approved': { email: 'application_approved_email', slack: 'application_approved_slack' },
@@ -56,52 +51,64 @@ const PREFERENCE_COLUMNS: Partial<Record<NotificationEventType, PreferenceColumn
   Announcement: { email: 'announcement_email', slack: 'announcement_slack' },
 };
 
+/** Used when a call site has no subject of its own; an email always needs one. */
+const DEFAULT_SUBJECTS: Record<NotificationEventType, string> = {
+  'Application Received': 'Application received',
+  'Application Approved': 'Application approved',
+  'Application Rejected': 'Application update',
+  'Task Assigned': 'New task assigned',
+  'Task Updated': 'Task updated',
+  'Onboarding Step': 'Onboarding update',
+  'Badge Awarded': 'You earned a badge',
+  'Role Changed': 'Your role has changed',
+  Announcement: 'New announcement',
+  'Parental Consent Reminder': 'Ethos parental consent reminder',
+  General: 'Ethos Dashboard update',
+};
+
+const EMAIL_MAX_ATTEMPTS = 3;
+const EMAIL_BACKOFF_BASE_MS = 500;
+
 type RecipientRow = {
-  active_login_email: string | null;
   personal_email: string | null;
+  ethos_email: string | null;
   guardian_email: string | null;
   slack_user_id: string | null;
 };
 
 type PreferenceRow = Record<string, boolean | string | null>;
 
-export type DeliverNotificationInput = {
+export type NotificationInput = {
   userId: string;
   eventType: NotificationEventType;
-  subject: string;
+  /** Null or omitted uses the event's default subject. */
+  subject?: string | null;
+  /** Plain text. Escaped before it goes into an email. */
   body: string;
 };
 
-async function logFailure(
-  integration: 'Resend' | 'Slack',
-  userId: string,
-  eventType: NotificationEventType,
-  message: string,
-): Promise<void> {
-  await supabaseAdmin.from('system_logs').insert({
-    integration,
-    error_type: 'Notification Delivery Failed',
-    error_message: `${eventType}: ${message}`,
-    affected_user_id: userId,
-    resolved: false,
-  });
+/**
+ * Schedule one or more notifications to be delivered after the response is sent.
+ * Call from a route handler, in place of inserting into notifications directly.
+ */
+export function notify(input: NotificationInput | NotificationInput[]): void {
+  const inputs = Array.isArray(input) ? input : [input];
+  if (inputs.length === 0) return;
+  after(() => deliverNotifications(inputs));
 }
 
-/**
- * Writes the in-app notification and attempts email/Slack delivery.
- *
- * Never throws. Every external failure is recorded as a Failed notification row plus a
- * system_logs entry, so a Board member can see what did not go out.
- */
-export async function deliverNotification({
-  userId,
-  eventType,
-  subject,
-  body,
-}: DeliverNotificationInput): Promise<void> {
+/** Deliver now. For code already running inside an after() callback. */
+export async function deliverNotifications(inputs: NotificationInput[]): Promise<void> {
+  await Promise.all(inputs.map(deliverNotification));
+}
+
+async function deliverNotification(input: NotificationInput): Promise<void> {
+  const { userId, eventType, body } = input;
+  const subject = input.subject ?? DEFAULT_SUBJECTS[eventType];
+
   try {
     // 1. In-app row always, first, regardless of external delivery.
-    await supabaseAdmin.from('notifications').insert({
+    const { error: inAppError } = await supabaseAdmin.from('notifications').insert({
       user_id: userId,
       channel: 'InApp',
       event_type: eventType,
@@ -110,19 +117,23 @@ export async function deliverNotification({
       is_read: false,
       status: 'Sent',
     });
+    if (inAppError) {
+      await logFailure('Supabase', userId, eventType, `In-app insert failed: ${inAppError.message}`);
+    }
 
     const { data: recipient } = await supabaseAdmin
       .from('users')
-      .select('active_login_email, personal_email, guardian_email, slack_user_id')
+      .select('personal_email, ethos_email, guardian_email, slack_user_id')
       .eq('user_id', userId)
       .maybeSingle<RecipientRow>();
 
     if (!recipient) return;
 
+    const isGuardianReminder = eventType === 'Parental Consent Reminder';
     const columns = PREFERENCE_COLUMNS[eventType];
 
     let emailAllowed = true;
-    let slackAllowed = true;
+    let slackAllowed = !isGuardianReminder;
 
     if (columns) {
       const { data: prefs } = await supabaseAdmin
@@ -131,33 +142,30 @@ export async function deliverNotification({
         .eq('user_id', userId)
         .maybeSingle<PreferenceRow>();
 
-      // No preferences row yet means defaults, and every toggle defaults to true
-      // in migration 020.
+      // No preferences row yet means defaults, and every toggle defaults to true.
       emailAllowed = prefs ? prefs[columns.email] !== false : true;
       slackAllowed = prefs ? prefs[columns.slack] !== false : true;
-    } else {
-      // Compliance traffic: email only, never a Slack DM, and not opt-out.
-      slackAllowed = false;
     }
 
-    // Parental consent is addressed to the guardian, not the minor.
-    const emailTarget =
-      eventType === 'Parental Consent Reminder'
-        ? recipient.guardian_email
-        : recipient.active_login_email ?? recipient.personal_email;
+    // Slack falls back to email when the user has not connected Slack.
+    const slackTarget = slackAllowed ? recipient.slack_user_id : null;
+    const wantsEmail = emailAllowed || (slackAllowed && !recipient.slack_user_id);
+
+    const emailTarget = isGuardianReminder
+      ? recipient.guardian_email
+      : recipient.ethos_email ?? recipient.personal_email;
 
     await Promise.all([
-      emailAllowed && emailTarget
+      wantsEmail && emailTarget
         ? deliverEmail(userId, eventType, subject, body, emailTarget)
         : Promise.resolve(),
-      slackAllowed && recipient.slack_user_id
-        ? deliverSlack(userId, eventType, subject, body, recipient.slack_user_id)
+      slackTarget
+        ? deliverSlack(userId, eventType, subject, body, slackTarget)
         : Promise.resolve(),
     ]);
   } catch (error) {
-    // Delivery must never surface to the caller's request.
     const message = error instanceof Error ? error.message : 'Unknown delivery error';
-    await logFailure('Resend', userId, eventType, message).catch(() => undefined);
+    await logFailure('Supabase', userId, eventType, message).catch(() => undefined);
   }
 }
 
@@ -168,22 +176,30 @@ async function deliverEmail(
   body: string,
   to: string,
 ): Promise<void> {
-  // No key configured yet (see the manual setup checklist). Record the intent as Failed
-  // rather than silently dropping it, so the gap is visible in the Board's system logs.
+  // Not configured yet (see Manual setup in docs/SESSION_STATE.md). Record the intent
+  // as a Failed audit row, but do not raise a Board alert per notification: with no key
+  // that would be one system_logs entry for every event in the app.
   if (!process.env.RESEND_API_KEY) {
     await recordChannelRow(userId, eventType, subject, body, 'Email', to, null, 'Failed');
-    await logFailure('Resend', userId, eventType, 'RESEND_API_KEY is not configured');
     return;
   }
 
-  try {
-    await sendEmail(to, subject, body);
-    await recordChannelRow(userId, eventType, subject, body, 'Email', to, null, 'Sent');
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown Resend error';
-    await recordChannelRow(userId, eventType, subject, body, 'Email', to, null, 'Failed');
-    await logFailure('Resend', userId, eventType, message);
+  let lastError = 'Unknown Resend error';
+  for (let attempt = 1; attempt <= EMAIL_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      await sendEmail(to, subject, renderEmailHtml(subject, body));
+      await recordChannelRow(userId, eventType, subject, body, 'Email', to, null, 'Sent');
+      return;
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : lastError;
+      if (attempt < EMAIL_MAX_ATTEMPTS) {
+        await sleep(EMAIL_BACKOFF_BASE_MS * 2 ** (attempt - 1));
+      }
+    }
   }
+
+  await recordChannelRow(userId, eventType, subject, body, 'Email', to, null, 'Failed');
+  await logFailure('Resend', userId, eventType, `Failed after ${EMAIL_MAX_ATTEMPTS} attempts: ${lastError}`);
 }
 
 async function deliverSlack(
@@ -195,12 +211,11 @@ async function deliverSlack(
 ): Promise<void> {
   if (!process.env.SLACK_BOT_TOKEN) {
     await recordChannelRow(userId, eventType, subject, body, 'Slack', null, slackUserId, 'Failed');
-    await logFailure('Slack', userId, eventType, 'SLACK_BOT_TOKEN is not configured');
     return;
   }
 
   try {
-    await sendDirectMessage(slackUserId, `*${subject}*\n${body}`);
+    await sendDirectMessage(slackUserId, `*${escapeSlack(subject)}*\n${escapeSlack(body)}`);
     await recordChannelRow(userId, eventType, subject, body, 'Slack', null, slackUserId, 'Sent');
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown Slack error';
@@ -227,11 +242,60 @@ async function recordChannelRow(
     event_type: eventType,
     subject,
     body,
-    // Channel rows are the delivery audit trail, not inbox entries. They are marked
-    // read so they never inflate the bell count; notifications_select_own still lets
-    // the user see them and Board sees all.
+    // Audit rows, not inbox entries: already read so they never touch the unread count.
     is_read: true,
     read_at: new Date().toISOString(),
     status,
   });
+}
+
+async function logFailure(
+  integration: 'Resend' | 'Slack' | 'Supabase',
+  userId: string,
+  eventType: NotificationEventType,
+  message: string,
+): Promise<void> {
+  await supabaseAdmin.from('system_logs').insert({
+    integration,
+    error_type: 'Notification Delivery Failed',
+    error_message: `${eventType}: ${message}`,
+    affected_user_id: userId,
+    resolved: false,
+  });
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Bodies are plain text that often embed user-entered values (project names, task
+ * titles, badge names), and Resend sends `html`. Escape everything.
+ */
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderEmailHtml(subject: string, body: string): string {
+  const paragraphs = body
+    .split(/\n{2,}/)
+    .map((p) => `<p style="margin:0 0 16px">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`)
+    .join('');
+
+  // Ethos palette: cream background, espresso text.
+  return `<div style="background:#FFFBF4;color:#413429;font-family:Arial,sans-serif;padding:24px">`
+    + `<h1 style="font-size:18px;margin:0 0 16px">${escapeHtml(subject)}</h1>`
+    + paragraphs
+    + `<p style="margin:24px 0 0;font-size:12px;color:#7D6F63">Sent by the Ethos Dashboard.</p>`
+    + `</div>`;
+}
+
+/** Slack mrkdwn treats &, < and > as control characters. */
+function escapeSlack(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }

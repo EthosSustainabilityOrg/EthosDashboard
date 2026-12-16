@@ -7,7 +7,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin';
 import { requireAuth } from '@/lib/api-auth';
 import { inviteToChannel } from '@/lib/slack';
 import { unlockOnboardingIfApproved } from '@/lib/onboarding';
-import { deliverNotification } from '@/lib/notifications';
+import { notify } from '@/lib/notifications';
 import { isHqProjectType } from '@/lib/project-types';
 import type { ApiResponse } from '@/types/api';
 import type { Application } from '@/types/applications';
@@ -183,8 +183,8 @@ export async function PATCH(
 
     // 10. Send Notification
     // Writes the in-app row and attempts email/Slack per the user's preferences.
-    // Fire-and-forget: delivery must never fail or delay the approval response.
-    void deliverNotification({
+    // Runs after the response is sent: delivery must never fail or delay the approval.
+    notify({
       userId: applicantId,
       eventType: 'Application Approved',
       subject: 'Application Approved',
