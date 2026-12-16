@@ -46,6 +46,27 @@ export async function sendDirectMessage(slackUserId: string, message: string) {
   return postData;
 }
 
+/**
+ * Turn Slack message text into plain text for email and the in-app inbox.
+ * Slack escapes &, < and > as entities and wraps links, mentions and channel
+ * references in angle brackets: <https://x|label>, <@U123>, <#C123|general>,
+ * <!channel>. Output is plain text; callers still escape it for HTML.
+ */
+export function slackTextToPlain(text: string): string {
+  return text
+    .replace(/<((?:https?|mailto):[^|>]+)\|([^>]+)>/g, '$2 ($1)')
+    .replace(/<((?:https?|mailto):[^>]+)>/g, '$1')
+    .replace(/<#[A-Z0-9]+\|([^>]+)>/g, '#$1')
+    .replace(/<#[A-Z0-9]+>/g, '#channel')
+    .replace(/<@[A-Z0-9]+(?:\|([^>]+))?>/g, (_match, name?: string) => `@${name ?? 'someone'}`)
+    .replace(/<!(channel|here|everyone)(?:\|[^>]*)?>/g, '@$1')
+    .replace(/<!subteam\^[A-Z0-9]+\|([^>]+)>/g, '$1')
+    .replace(/<![^>]*>/g, '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
 export async function createChannel(channelName: string) {
   if (!slackBotToken) throw new Error('Missing SLACK_BOT_TOKEN');
 
