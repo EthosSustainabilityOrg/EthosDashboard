@@ -574,8 +574,10 @@ Update notification preferences.
 **Auth:** Required.
 **Request body:** Any subset of boolean preference fields
 **Logic:**
-- Validates: for each event type, email and Slack cannot both be set to false simultaneously
-- If slack_user_id is null on user record: Slack preferences saved but have no effect until Slack connected
+- Validates: for each event type except Announcement, email and Slack cannot both be set to false simultaneously. Announcement is in-app only by default (amended 2026-12-16), so both off is valid for it
+- If slack_user_id is null on user record: Slack preferences saved but have no effect until Slack connected. Slack does not fall back to email (amended 2026-12-16)
+- The first update that sets `announcement_email` also sets `announcement_email_prompted_at`, which ends the one-time announcement email prompt (migration 030, not yet applied)
+- GET and PATCH create the row with column defaults if the caller has none (amended 2026-12-16)
 **Errors:** UNAUTHORIZED, VALIDATION_ERROR (both channels disabled for an event type)
 
 ---
