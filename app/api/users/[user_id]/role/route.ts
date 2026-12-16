@@ -4,9 +4,13 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
+import { notify } from '@/lib/notifications';
 import { requireAuth } from '@/lib/api-auth';
 import type { ApiResponse } from '@/types/api';
 import type { User } from '@/types/users';
+
+/** User-facing names for org_role_id, used in the notification text. */
+const ROLE_NAMES: Record<number, string> = { 1: 'Member', 2: 'Project Lead', 3: 'Board' };
 
 export async function PATCH(
   req: NextRequest,
@@ -82,15 +86,12 @@ export async function PATCH(
       resolved: true
     });
 
-    // 8. Insert in-app notification (fire and forget)
-    void supabaseAdmin.from('notifications').insert({
-      user_id: targetUserId,
-      channel: 'InApp',
-      event_type: 'Role Changed',
+    // 8. Notify (runs after the response is sent)
+    notify({
+      userId: targetUserId,
+      eventType: 'Role Changed',
       subject: 'Your Role Has Been Updated',
-      body: `Your organizational role has been updated to role ID ${body.org_role_id}.`,
-      is_read: false,
-      status: 'Sent'
+      body: `Your organizational role has been updated to ${ROLE_NAMES[body.org_role_id] ?? 'a new role'}.`,
     });
 
     return NextResponse.json({

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
+import { notify } from '@/lib/notifications';
 import { authenticate } from '@/lib/api-auth';
 import type { ApiResponse } from '@/types/api';
 import type { VolunteerFlag } from '@/types/volunteer-flags';
@@ -72,15 +73,10 @@ export async function POST(req: NextRequest): Promise<NextResponse<ApiResponse<V
 
   if (error || !flag) return NextResponse.json({ data: null, error: { code: 'VALIDATION_ERROR', message: error?.message || 'Failed to create flag' } }, { status: 400 });
 
-  await supabaseAdmin.from('notifications').insert({
-    user_id: body.user_id,
-    sent_to_email: null,
-    sent_to_slack_user_id: null,
-    channel: 'InApp',
-    event_type: 'General',
-    subject: null,
+  notify({
+    userId: body.user_id,
+    eventType: 'General',
     body: 'A volunteer flag was added to your record. Please contact your Project Lead if you have questions.',
-    status: 'Sent',
   });
 
   return NextResponse.json({ data: flag, error: null }, { status: 201 });

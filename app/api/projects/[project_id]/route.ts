@@ -6,6 +6,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
+import { notify } from '@/lib/notifications';
 import { requireAuth } from '@/lib/api-auth';
 import type { ApiResponse } from '@/types/api';
 import type { Project } from '@/types/projects';
@@ -358,16 +359,12 @@ export async function PATCH(
         .eq('org_role_id', 3);
 
       if (boardMembers) {
-        const notifications = boardMembers.map(b => ({
-          user_id: b.user_id,
-          channel: 'InApp',
-          event_type: 'General',
+        notify(boardMembers.map(b => ({
+          userId: b.user_id,
+          eventType: 'General' as const,
           subject: 'Project Budget Updated',
           body: `The requested budget for project "${existing.name}" has been updated to $${allowedUpdates.requested_budget}.`,
-          is_read: false,
-          status: 'Sent'
-        }));
-        void supabaseAdmin.from('notifications').insert(notifications);
+        })));
       }
     }
 

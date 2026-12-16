@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
+import { notify } from '@/lib/notifications';
 import { requireAuth } from '@/lib/api-auth';
 import type { ApiResponse } from '@/types/api';
 import type { Application } from '@/types/applications';
@@ -157,14 +158,11 @@ export async function PATCH(
       );
     }
 
-    void supabaseAdmin.from('notifications').insert({
-      user_id: application.user_id,
-      channel: 'InApp',
-      event_type: 'Role Changed',
+    notify({
+      userId: application.user_id,
+      eventType: 'Role Changed',
       subject: 'Project Role Changed',
       body: `Your role on ${project?.name ?? 'your project'} was changed to ${projectRole.role_name}.`,
-      is_read: false,
-      status: 'Sent',
     });
 
     return NextResponse.json({ data: updatedApplication, error: null });

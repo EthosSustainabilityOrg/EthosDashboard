@@ -5,6 +5,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
+import { notify } from '@/lib/notifications';
 import { requireAuth } from '@/lib/api-auth';
 import type { ApiResponse } from '@/types/api';
 import type { Task, TaskStatus } from '@/types/tasks';
@@ -205,18 +206,11 @@ export async function PATCH(
     }
 
     if (body.status && body.status !== task.status && task.created_by !== auth.userId) {
-      await supabaseAdmin
-        .from('notifications')
-        .insert({
-          user_id: task.created_by,
-          sent_to_email: null,
-          sent_to_slack_user_id: null,
-          channel: 'InApp',
-          event_type: 'Task Updated',
-          subject: null,
-          body: `Task status updated: ${updatedTask.title}`,
-          status: 'Sent',
-        });
+      notify({
+        userId: task.created_by,
+        eventType: 'Task Updated',
+        body: `Task status updated: ${updatedTask.title}`,
+      });
     }
 
     return NextResponse.json({ data: updatedTask, error: null });

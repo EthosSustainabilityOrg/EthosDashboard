@@ -5,6 +5,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
+import { notify } from '@/lib/notifications';
 import { requireAuth } from '@/lib/api-auth';
 import type { ApiResponse, PaginatedResponse } from '@/types/api';
 import type { Task, TaskStatus } from '@/types/tasks';
@@ -330,18 +331,11 @@ export async function POST(req: NextRequest): Promise<NextResponse<ApiResponse<T
     }
 
     if (assignedTo) {
-      await supabaseAdmin
-        .from('notifications')
-        .insert({
-          user_id: assignedTo,
-          sent_to_email: null,
-          sent_to_slack_user_id: null,
-          channel: 'InApp',
-          event_type: 'Task Assigned',
-          subject: null,
-          body: `You were assigned a task for ${project.name}: ${task.title}`,
-          status: 'Sent',
-        });
+      notify({
+        userId: assignedTo,
+        eventType: 'Task Assigned',
+        body: `You were assigned a task for ${project.name}: ${task.title}`,
+      });
     }
 
     return NextResponse.json({ data: task, error: null }, { status: 201 });

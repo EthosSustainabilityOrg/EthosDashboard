@@ -4,6 +4,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
+import { notify } from '@/lib/notifications';
 import { requireAuth } from '@/lib/api-auth';
 import type { ApiResponse } from '@/types/api';
 import type { Application } from '@/types/applications';
@@ -89,14 +90,11 @@ export async function PATCH(
     }
 
     // 7. Send Notification
-    void supabaseAdmin.from('notifications').insert({
-      user_id: updatedApp.user_id,
-      channel: 'InApp',
-      event_type: 'Application Rejected',
+    notify({
+      userId: updatedApp.user_id,
+      eventType: 'Application Rejected',
       subject: 'Application Update',
       body: `Your application to the project has been reviewed. Unfortunately, it was not accepted at this time.`,
-      is_read: false,
-      status: 'Sent'
     });
 
     // 8. Return Response

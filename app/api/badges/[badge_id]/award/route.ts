@@ -4,6 +4,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
+import { notify } from '@/lib/notifications';
 import { requireAuth } from '@/lib/api-auth';
 import type { ApiResponse } from '@/types/api';
 import type { Badge, UserBadge } from '@/types/badges';
@@ -146,18 +147,11 @@ export async function POST(
       );
     }
 
-    await supabaseAdmin
-      .from('notifications')
-      .insert({
-        user_id: body.user_id,
-        sent_to_email: null,
-        sent_to_slack_user_id: null,
-        channel: 'InApp',
-        event_type: 'Badge Awarded',
-        subject: null,
-        body: `You were awarded a badge: ${badge.name}`,
-        status: 'Sent',
-      });
+    notify({
+      userId: body.user_id,
+      eventType: 'Badge Awarded',
+      body: `You were awarded a badge: ${badge.name}`,
+    });
 
     return NextResponse.json({ data: award, error: null }, { status: 201 });
   } catch {

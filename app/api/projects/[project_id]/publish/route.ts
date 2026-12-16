@@ -2,8 +2,9 @@
  * app/api/projects/[project_id]/publish/route.ts
  * POST /api/projects/:project_id/publish
  */
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
+import { deliverNotifications, type NotificationInput } from '@/lib/notifications';
 import { createChannel } from '@/lib/slack';
 import { requireAuth } from '@/lib/api-auth';
 import type { ApiResponse } from '@/types/api';
@@ -133,42 +134,36 @@ export async function POST(
       );
     }
 
-    // 7. Notify Board of Publish & Budget (fire-and-forget)
-    void (async () => {
+    // 7. Notify Board of Publish & Budget (runs after the response is sent)
+    after(async () => {
       const { data: boardMembers } = await supabaseAdmin
         .from('users')
         .select('user_id')
         .eq('org_role_id', 3);
 
       if (boardMembers && boardMembers.length > 0) {
-        const notifications = boardMembers.map(b => ({
-          user_id: b.user_id,
-          channel: 'InApp',
-          event_type: 'General',
+        const notifications: NotificationInput[] = boardMembers.map(b => ({
+          userId: b.user_id,
+          eventType: 'General',
           subject: 'New Project Published',
           body: `Project "${p.name}" has just been published.`,
-          is_read: false,
-          status: 'Sent'
         }));
-        
+
         // Add budget notification if applicable
         if (p.requested_budget !== null) {
           boardMembers.forEach(b => {
             notifications.push({
-              user_id: b.user_id,
-              channel: 'InApp',
-              event_type: 'General',
+              userId: b.user_id,
+              eventType: 'General',
               subject: 'Budget Review Requested',
               body: `Project "${p.name}" has requested a budget of $${p.requested_budget}.`,
-              is_read: false,
-              status: 'Sent'
             });
           });
         }
-        
-        await supabaseAdmin.from('notifications').insert(notifications);
+
+        await deliverNotifications(notifications);
       }
-    })();
+    });
 
     // 8. Return Success (Even if Slack failed, the publish operation succeeded)
     return NextResponse.json({

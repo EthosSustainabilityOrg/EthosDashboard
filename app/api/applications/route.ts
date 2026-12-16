@@ -5,6 +5,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
+import { notify } from '@/lib/notifications';
 import { authenticateWithAccount, type AuthedAccount } from '@/lib/api-auth';
 import { isHqProjectType } from '@/lib/project-types';
 import type { ApiResponse } from '@/types/api';
@@ -522,24 +523,18 @@ export async function POST(req: NextRequest): Promise<NextResponse<ApiResponse<A
       );
     }
 
-    void supabaseAdmin.from('notifications').insert([
+    notify([
       {
-        user_id: auth.userId,
-        channel: 'InApp',
-        event_type: 'Application Received',
+        userId: auth.userId,
+        eventType: 'Application Received',
         subject: 'Application Received',
         body: `Your application to ${project.name} was received.`,
-        is_read: false,
-        status: 'Sent',
       },
       {
-        user_id: project.created_by,
-        channel: 'InApp',
-        event_type: 'Application Received',
+        userId: project.created_by,
+        eventType: 'Application Received',
         subject: 'Application Received',
         body: `A new application was received for ${project.name}.`,
-        is_read: false,
-        status: 'Sent',
       },
     ]);
 

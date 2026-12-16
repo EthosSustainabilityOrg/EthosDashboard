@@ -2,8 +2,9 @@
  * app/api/projects/[project_id]/close/route.ts
  * POST /api/projects/:project_id/close
  */
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
+import { deliverNotifications } from '@/lib/notifications';
 import { requireAuth } from '@/lib/api-auth';
 import type { ApiResponse } from '@/types/api';
 import type { Project } from '@/types/projects';
@@ -79,9 +80,11 @@ export async function POST(
       );
     }
 
-    // 6. Reject pending applications and notify (fire-and-forget)
+    // 6. Reject pending applications and notify (runs after the response is sent).
+    // after() rather than a bare void promise: on Vercel the invocation could be frozen
+    // once the response returns, which would drop the bulk reject as well as the sends.
     if (pendingApps && pendingApps.length > 0) {
-      void (async () => {
+      after(async () => {
         const appIds = pendingApps.map(a => a.application_id);
         
         // Bulk reject
@@ -95,18 +98,13 @@ export async function POST(
           .in('application_id', appIds);
 
         // Notify applicants
-        const notifications = pendingApps.map(app => ({
-          user_id: app.user_id,
-          channel: 'InApp',
-          event_type: 'Application Rejected',
+        await deliverNotifications(pendingApps.map(app => ({
+          userId: app.user_id,
+          eventType: 'Application Rejected' as const,
           subject: 'Application Status Update',
           body: `Your application to "${p.name}" has been rejected because the project has been closed.`,
-          is_read: false,
-          status: 'Sent'
-        }));
-        
-        await supabaseAdmin.from('notifications').insert(notifications);
-      })();
+        })));
+      });
     }
 
     return NextResponse.json({

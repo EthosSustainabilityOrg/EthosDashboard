@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
+import { notify } from '@/lib/notifications';
 import { requireAuth } from '@/lib/api-auth';
 import type { ApiResponse } from '@/types/api';
 import type { Project } from '@/types/projects';
@@ -36,15 +37,10 @@ export async function PATCH(
   if (error) return NextResponse.json({ data: null, error: { code: 'VALIDATION_ERROR', message: error.message } }, { status: 400 });
   if (!project) return NextResponse.json({ data: null, error: { code: 'NOT_FOUND', message: 'Project not found' } }, { status: 404 });
 
-  await supabaseAdmin.from('notifications').insert({
-    user_id: project.created_by,
-    sent_to_email: null,
-    sent_to_slack_user_id: null,
-    channel: 'InApp',
-    event_type: 'General',
-    subject: null,
+  notify({
+    userId: project.created_by,
+    eventType: 'General',
     body: `Allocated budget updated for ${project.name}: $${body.allocated_budget.toFixed(2)}.`,
-    status: 'Sent',
   });
 
   return NextResponse.json({ data: project, error: null });
