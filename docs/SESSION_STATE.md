@@ -584,6 +584,141 @@ Faculty Advisors are deferred because `users.guardian_name` and `guardian_email`
 
 Two open decisions block Phase 1 and are now Next priorities item 1.
 
+## 2026-12-16 — Notification delivery wired
+
+Built, typechecked, linted and committed locally. **Not pushed, not deployed, and
+nothing is sent yet**: no `RESEND_API_KEY` exists and Slack OAuth is not wired, so
+every external send currently ends as a `Failed` audit row. The code path is complete
+up to the provider call.
+
+### What was already there
+
+`lib/notifications.ts` (`deliverNotification`) was committed in `bf48b24` on 2026-09-12
+and wired into approve only, with the commit noting "the other 17 follow once this
+pattern is agreed". This file never recorded it, so the open item read as if nothing
+existed. The approach is in-request delivery from the route handler, not a cron or Edge
+Function. That is kept; see the Needs Decision entry below for why a cron is not built.
+
+### What changed
+
+- `cdcf3b0` **`lib/notifications.ts`, delivery hardened.**
+  - `notify()` schedules delivery with Next's `after()` (`next/server`, stable since
+    15.1, documented in `node_modules/next/dist/docs/.../after.md`). The old
+    `void deliverNotification(...)` was a bare promise: on Vercel the invocation can be
+    frozen once the response returns, silently dropping the send. `after()` uses
+    Vercel's `waitUntil`, so the function stays alive until delivery finishes.
+    `deliverNotifications()` is the awaited form for code already inside `after()`.
+  - Email retries 3 times with exponential backoff (500ms, 1s), per
+    `06_notifications_and_edge_cases.md:118`. One `system_logs` entry after the final
+    failure rather than one per attempt ("After 3 failures Board alerted").
+  - Slack falls back to email when `slack_user_id` is null, per `06:8`, even if that
+    event's email toggle is off.
+  - Events with no preference columns (`General`, `Onboarding Step`) now go to email
+    **and** Slack, per `06:10` "every notification triggers all three channels". The
+    previous code sent them email-only. `Parental Consent Reminder` stays
+    guardian-email-only.
+  - Email target is `ethos_email ?? personal_email`, per `04_infrastructure.md:47-48`.
+    It was `active_login_email`, which is the login identity, not the spec'd address.
+  - Bodies are HTML-escaped and wrapped in a minimal cream/espresso layout. Resend sends
+    `html` and the bodies embed user-entered project, task and badge names, so they
+    were an HTML-injection path into email. Slack text escapes `& < >` for the same
+    reason.
+  - Missing `RESEND_API_KEY` / `SLACK_BOT_TOKEN` still writes a `Failed` audit row but
+    **no longer writes a `system_logs` row per notification**. With every site wired and
+    no key, that would have flooded the Board's system log with one alert per event.
+  - An in-app insert failure is now logged (integration `Supabase`) instead of ignored.
+  - `NotificationEventType` is imported from `types/notifications.ts` instead of a
+    duplicate union.
+- `e00fc20` **`GET /api/notifications/me` lists `channel = 'InApp'` only**, for both the
+  page and the unread count. Delivery writes one extra `Email`/`Slack` row per send as
+  the audit trail (marked read). Without the filter each notification would appear two
+  or three times in the inbox. No UI consumes this route yet, so nothing visible broke.
+- `3859dd2` **Twelve route files moved from direct inserts to `notify()`**: application
+  submit (volunteer + Lead), reject, reassign-role, user role change, task create, task
+  status update, badge award, volunteer flag, budget allocation, requested-budget edit,
+  publish (Board) and close (applicants).
+  - `close` also moved its **bulk reject of pending applications** from a
+    `void (async () => ...)()` into `after()`. That data change sat in the same
+    fire-and-forget block and was exposed to the same frozen-invocation drop.
+  - The role-change body said "role ID 2"; it now names the role.
+
+**Deliberately not migrated:**
+- `app/api/webhooks/opensign/route.ts` ("ready for review" to the Lead). That file is
+  held for the event-gate fix in Next priorities item 3 and should change in that commit,
+  not this one. Its notice therefore stays in-app only.
+- `app/api/onboarding/resend-parental-consent/route.ts`. It already sends the guardian
+  email synchronously and returns 502 on failure, which is the right behaviour for a
+  button the volunteer presses. It also uses the notifications row as its 24h rate-limit
+  record. It does not record `sent_to_email`; minor, left alone.
+
+### What was verified
+
+- `node node_modules/typescript/lib/tsc.js --noEmit`: clean before each of the three
+  commits.
+- `eslint` on every touched file: 0 errors. The 16 warnings are existing unused
+  `catch (error)` bindings, none introduced here.
+- `git diff --ignore-cr-at-eol --stat` matched `git diff --stat`: no line-ending churn.
+- CLAUDE.md auth grep (`claims.org_role_id`, `claims.chapter_id`, `decodeRoleId`,
+  `decodeStringClaim`, `auth.jwt()`, `atob(`) over `app`, `lib`, `components`: zero
+  hits. Authorization was not touched; the Board fan-out still finds recipients by
+  `users.org_role_id = 3` from the DB.
+- Grep confirms the only direct `notifications` inserts left are `lib/notifications.ts`
+  and the two deliberate exceptions above.
+- `system_logs.integration` CHECK (`023`) confirmed to allow `Supabase`, `Resend` and
+  `Slack`. `notifications.channel` / `status` CHECK (`019`) confirmed to allow every
+  value written.
+- Channel decision logic reasoned through by hand: prefs email off / Slack on / no Slack
+  id gives email (fallback); both on with Slack id gives both; guardian reminder gives
+  guardian email only; `General` gives both.
+
+**Not verified at runtime.** No request has run against the live database or Resend.
+`after()` on Vercel, the retry timing, and the email HTML in a real client are all
+unobserved. With no key set, the first observable effect after deploy will be `Email`
+rows with `status = 'Failed'` and no new `system_logs` noise.
+
+### What is still open
+
+See the Needs Decision entries directly below and the Questions for Gautham at the end.
+Also:
+- `Bounced` is never written. It needs a Resend webhook, which is an endpoint not in the
+  API spec plus a signing secret.
+- Announcements fire no notification at all (see Needs Decision).
+- `06:20` says "All pre-review steps done" goes to Project Lead **and Board**; the
+  OpenSign webhook notifies the Lead only. Fix alongside item 3.
+- Retries happen inside the request's `after()`, so a Resend outage longer than about
+  1.5 seconds loses that email: a `Failed` row and a Board alert, but no later re-send.
+- `Failed` rows written while no key is configured are never re-sent once a key exists.
+
+### Needs Decision: durable retry (cron outbox) vs in-request delivery
+**Flagged:** 2026-12-16. **Status:** open. **Not blocking**; delivery works without it.
+
+The spec's "retry up to 3 times with exponential backoff" is met in-request. A durable
+queue, where a Vercel cron sweeps undelivered rows, would survive real outages, but it
+cannot be built without decisions this task may not make:
+- `notifications.status` allows only `Sent | Failed | Bounced`. There is no `Pending`,
+  so a sweeper cannot tell "not yet tried" from "done". The `DEFAULT 'Sent'` also means
+  any row inserted without a status claims it was sent. A queue needs a migration
+  adding `Pending`, plus an attempt counter and a last-attempt time. That is a data
+  model change (`03_data_model.md` is final) and a production migration.
+- The cron is a new route (not in the API spec), needs a `CRON_SECRET` env var, and a
+  `vercel.json` `crons` entry. Hobby-tier crons run at most daily.
+- **Option A, recommended for now:** keep in-request delivery. Zero schema change,
+  already built. Cost: emails lost during outages longer than the retry window.
+- **Option B:** an outbox. Amend `03` and the API spec, migrate the status CHECK, add
+  the cron route and secret. Cost: schema plus ops work, and a daily cron on Hobby makes
+  retries slow anyway.
+
+### Needs Decision: announcement notifications
+**Flagged:** 2026-12-16. **Status:** open.
+
+`06:25` says every announcement notifies all members. Nothing does this today; the
+Slack announcements webhook only syncs rows. Fanning one announcement out to about 500
+members means about 500 in-app rows, up to 500 emails and 500 DMs from one webhook
+invocation. Resend's API is rate-limited per account, so this needs batching or a
+queue (see above). The announcement also already lives in Slack #announcements, so a
+DM repeats it. Options: in-app only; in-app plus email digest; full fan-out behind a
+queue.
+
 ---
 
 ## Known remaining issues
@@ -594,7 +729,7 @@ Two open decisions block Phase 1 and are now Next priorities item 1.
 - ✅ Past shifts rejected, 2026-10-29 (decision on issue #7). The wizard step, wizard save, and EditProjectForm add/save refuse a start time before the browser's current local time; `POST` and `PATCH` shift routes refuse one that is past in every timezone (>12h behind as UTC). Helpers in `lib/shift-time.ts`. This removes the main path to the old wizard edge case (add a past shift, save, remove it). It can still happen if a shift starts while the wizard is open; the save-time recheck then tells the Lead to change or remove it. Verified: typecheck, lint (no new warnings), and 8 scripted cases against `lib/shift-time.ts`. Not verified in a browser
 - ✅ Closed projects no longer count as active, 2026-10-29 (decision on issue #2). Both active-application queries, `POST /api/applications` and `PATCH /api/applications/:id/approve`, now filter `projects.closed_at IS NULL` through the existing `!inner` join. Affects the 3-project cap and the HQ rule. Verified by typecheck only; the embedded-filter syntax has not been run against the live database
 - **Timezone bug, pre-existing, not fixed (issue to open).** Shift times are stored as timezone-less wall-clock strings (`TIMESTAMP`, sent raw from `datetime-local`), but the shift PATCH and DELETE routes compare them to UTC `now`. For a Lead behind UTC, a shift starting within their UTC offset (up to 7–8h in the US) is treated as already passed and cannot be edited or removed. A real fix stores `TIMESTAMPTZ` and needs a data migration with a decision about what timezone existing rows were entered in
-- Notification delivery not wired (records inserted, no email/Slack sends triggered)
+- Notification delivery wired 2026-12-16 (`cdcf3b0`, `e00fc20`, `3859dd2`, local, not pushed). Nothing is actually sent until `RESEND_API_KEY` is set and Slack OAuth populates `slack_user_id`. Exceptions: the OpenSign webhook and resend-parental-consent (see the 2026-12-16 section). Not runtime-tested
 - OpenSign webhook header name unverified against real OpenSign docs
 - `@dnd-kit` not installed (kanban drag deferred)
 - `types/supabase-ssr.d.ts` shim still present (real package installed on Vercel, shim only affects local dev)
@@ -606,7 +741,7 @@ Two open decisions block Phase 1 and are now Next priorities item 1.
 
 1. Chapter model decisions. **Decided 2026-10-12:** Board approves every role request (open decision 2). **Decided 2026-10-18:** open decision 4. Every chapter may fundraise for its own budget, report-only and shown on the dashboard; HQ money needs Board approval via a fund request; events always need HQ approval. So `Standalone` is a label with no behavioural branch. Adds an undesigned per-chapter budget ledger to Phase 3. **Decided 2026-10-29:** all remaining open decisions (1, 3, 5, 6, 7): activities get their own table; the 3-project cap stays on projects only; terms expire automatically; Chapter Head is its own seat above President (may be the same person), and acts when the President seat is empty, then the VP; no dues for any member; the President verifies membership. The plan's officer model was reworked to match (Chapter Head seat replaces the `is_chapter_lead` flag; `ended_at` added). **Decided 2026-11-03:** officer terms end on the first June 30 after approval, org-wide, "for now". No chapter-model decisions remain open. Phase 1 can start
    - OpenSign fix started 2026-10-12, no code changed. Confirmed against docs.opensignlabs.com: base URL `https://app.opensignlabs.com/api/v1.2`, `x-api-token` header, `POST /createdocument/:template_id`, webhook header `x-webhook-signature` (HMAC-SHA256 hex), events `created`/`viewed`/`signed`/`completed`/`declined`, payload carries `objectId`. **Not confirmed:** the createdocument request body (signer/role fields) and its response field names; the public docs page leaves both blank. Get them from the Debug UI or a sandbox call before writing the client
-2. Resend setup: account, verified sending domain, `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` in Vercel. The client in `lib/resend.ts` is already correct against the real API, so this is setup only and it unblocks every notification path
+2. Resend setup: account, verified sending domain, `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` in Vercel. The client in `lib/resend.ts` is already correct against the real API, and as of 2026-12-16 every notification path except the two noted exceptions is routed through `lib/notifications.ts`, so this is setup only. After setting the key, check for `Email` rows with `status = 'Sent'` in `notifications`
 3. OpenSign code corrections, all confirmed against the real docs: `lib/opensign.ts` uses the wrong base URL and `Authorization: Bearer` instead of `x-api-token`; the webhook route reads `x-opensign-signature` instead of `x-webhook-signature`; both document-id extractors omit `objectId`. **And the webhook never reads `payload.event`**, so once the header and id fixes land, a guardian merely *viewing* the consent email fires `viewed`, matches `parental_consent_doc_id`, and sets `parental_consent_status = 'Signed'` plus `completed_at`. A minor's onboarding would unlock because their parent opened an email. The event gate must land in the same commit as the extractor fix
 4. Privacy Policy and Terms pages. `find app -iname "*privacy*" -o -iname "*terms*"` returns nothing, on a platform collecting guardian emails and signed consent documents from minors. Routes and layout can be built; the text needs qualified review
 5. Responsive pass on the remaining pages. The sidebar is fixed; the components are in better shape than first assumed (28 responsive `grid-cols` against 2 unprefixed), so this is smaller than it looked
@@ -623,3 +758,19 @@ Two open decisions block Phase 1 and are now Next priorities item 1.
 - Set `OPENSIGN_CONSENT_TEMPLATE_ID` env var in Vercel
 - Confirm `RESEND_FROM_ADDRESS` is correct
 - When manually creating Board/Lead users in Supabase, always set `onboarding_complete = true`
+- Resend: verify a sending domain and set `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` in Vercel. The current fallback sender is `noreply@ethosdashboard.org`, which must match the verified domain
+
+## Questions for Gautham
+
+From the 2026-12-16 notification delivery work:
+
+1. **Durable retry:** keep in-request delivery (Option A), or plan an outbox with a
+   `Pending` status, a migration and a cron (Option B)? See Needs Decision above.
+2. **Announcements:** in-app only, an email digest, or a full fan-out to every member?
+3. **`General` events now go to email and Slack, with no opt-out.** That covers the
+   volunteer-flag notice to a minor and the Board's publish and budget notices. Is that
+   right, or should any of them be in-app only?
+4. **Sending domain:** which domain will Resend send from, and is
+   `noreply@ethosdashboard.org` the address you want?
+5. Fine to fix the OpenSign webhook's "ready for review" notice (route it through
+   `notify()`, add the Board per `06:20`) in the same commit as the event-gate fix?
