@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/Button';
 
 /**
  * Asks a member once whether they want announcement emails. Announcements are
- * in-app only by default (decision 2026-12-16).
+ * in-app only by default, and the card recommends turning on both email and Slack
+ * (decisions 2026-12-16).
  *
  * Shown only while announcement_email_prompted_at is null. Either answer sets
  * announcement_email, and the API stamps the prompted time on that first write, so
@@ -61,7 +62,9 @@ export function AnnouncementEmailPrompt() {
     void checkPrompt();
   }, [supabase]);
 
-  async function answer(wantsEmail: boolean) {
+  type Choice = { announcement_email: boolean; announcement_slack?: boolean };
+
+  async function answer(choice: Choice) {
     setIsSaving(true);
     setErrorMessage(null);
 
@@ -69,7 +72,7 @@ export function AnnouncementEmailPrompt() {
       const response = await fetch('/api/notification-preferences/me', {
         method: 'PATCH',
         headers: await getAuthHeaders(),
-        body: JSON.stringify({ announcement_email: wantsEmail }),
+        body: JSON.stringify(choice),
       });
       const body = (await response.json().catch(() => null)) as ApiResponse<NotificationPreferences> | null;
 
@@ -91,11 +94,12 @@ export function AnnouncementEmailPrompt() {
   return (
     <section className="mb-8 rounded-xl border border-peach bg-cream p-5" aria-labelledby="announcement-email-prompt">
       <h2 id="announcement-email-prompt" className="text-lg font-bold text-espresso">
-        Want announcement emails?
+        Get Ethos announcements by email and Slack?
       </h2>
       <p className="mt-2 text-sm text-espresso">
-        New Ethos announcements always show up in the app. We can also email you when one is
-        posted. You can change this any time in Account settings.
+        New announcements always show up in the app. We recommend also turning on email and
+        Slack so you do not miss one. Slack messages reach you once your Slack account is
+        connected. You can change this any time in Account settings.
       </p>
 
       {errorMessage ? (
@@ -105,10 +109,26 @@ export function AnnouncementEmailPrompt() {
       ) : null}
 
       <div className="mt-4 flex flex-wrap gap-3">
-        <Button onClick={() => void answer(true)} disabled={isSaving}>
-          Yes, email me
+        <Button
+          onClick={() => void answer({ announcement_email: true, announcement_slack: true })}
+          disabled={isSaving}
+        >
+          Turn on email and Slack (recommended)
         </Button>
-        <Button variant="ghost" className="border border-sand" onClick={() => void answer(false)} disabled={isSaving}>
+        <Button
+          variant="ghost"
+          className="border border-sand"
+          onClick={() => void answer({ announcement_email: true })}
+          disabled={isSaving}
+        >
+          Email only
+        </Button>
+        <Button
+          variant="ghost"
+          className="border border-sand"
+          onClick={() => void answer({ announcement_email: false })}
+          disabled={isSaving}
+        >
           No thanks
         </Button>
       </div>

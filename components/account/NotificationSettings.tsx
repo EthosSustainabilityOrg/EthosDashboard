@@ -166,7 +166,8 @@ export function NotificationSettings() {
       <h2 className="text-xl font-bold text-espresso">Notifications</h2>
       <p className="mt-2 text-sm text-brown-mid">
         Everything always appears in your in-app notifications. Choose what also reaches you by
-        email or Slack. Slack messages only reach you once your Slack account is connected.
+        email or Slack. We recommend keeping both on so you do not miss anything. Slack
+        messages only reach you once your Slack account is connected.
       </p>
 
       {isLoading ? (
