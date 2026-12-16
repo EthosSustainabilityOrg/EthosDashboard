@@ -40,10 +40,14 @@ export async function GET(req: NextRequest): Promise<NextResponse<ApiResponse<No
     return NextResponse.json({ data: null, error: { code: 'VALIDATION_ERROR', message: 'is_read must be true or false' } }, { status: 400 });
   }
 
+  // The inbox is the InApp rows only. lib/notifications.ts also writes one Email or
+  // Slack row per external send as the delivery audit trail; listing those here would
+  // show every notification two or three times.
   let query = supabaseAdmin
     .from('notifications')
     .select('*', { count: 'exact' })
     .eq('user_id', auth.userId)
+    .eq('channel', 'InApp')
     .order('sent_at', { ascending: false })
     .range(from, to);
 
@@ -58,6 +62,7 @@ export async function GET(req: NextRequest): Promise<NextResponse<ApiResponse<No
     .from('notifications')
     .select('*', { count: 'exact', head: true })
     .eq('user_id', auth.userId)
+    .eq('channel', 'InApp')
     .eq('is_read', false);
 
   if (unreadError) {
