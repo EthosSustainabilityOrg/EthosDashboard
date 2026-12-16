@@ -7,7 +7,7 @@ All primary keys use UUID unless noted. Integer IDs are used for lookup/referenc
 - `notifications`: added `is_read` BOOLEAN, `read_at` TIMESTAMP nullable
 - `notifications`: confirmed as both audit log and in-app inbox — no separate notifications_inbox table. is_read and read_at drive the bell icon and unread count.
 - `notification_preferences`: in-app notifications always on — no column needed. Email and Slack are the only toggleable channels per event. Email and Slack may both be disabled for an event type, since in-app covers the baseline (amended 2026-12-16).
-- `notification_preferences`: Slack notifications fall back to email only if `slack_user_id` is null on the user record.
+- `notification_preferences`: Slack does not fall back to email when `slack_user_id` is null (amended 2026-12-16).
 - `recents`: reference_id has no FK constraint — cannot FK to two tables. Cascade deletion handled via database trigger or API-level cleanup when a project or file is deleted. Dwell-time trigger (3–5 seconds on page, not on click). Database keeps 20 rows per user max, UI displays 10.
 - `badges`: added `badge_category` ENUM (Participation, Achievement). Participation badges have optional `project_id` FK. Achievement badges must have `project_id` = null — enforced via CHECK constraint.
 - `files`: all approved members can see all files regardless of project. No per-member filtering. CHECK constraint: Universal files must have project_id = null, Project files must have project_id NOT NULL. Added `is_policy` BOOLEAN field.
@@ -425,15 +425,22 @@ Per-user, per-event toggles for email and Slack. In-app always on.
 | badge_awarded_slack | BOOLEAN · DEFAULT true | |
 | role_changed_email | BOOLEAN · DEFAULT true | |
 | role_changed_slack | BOOLEAN · DEFAULT true | |
-| announcement_email | BOOLEAN · DEFAULT true | |
-| announcement_slack | BOOLEAN · DEFAULT true | |
+| announcement_email | BOOLEAN · DEFAULT false | Off by default; set by the one-time announcement prompt or in settings. Default changed from true in migration 030. |
+| announcement_slack | BOOLEAN · DEFAULT false | Default changed from true in migration 030. |
+| general_email | BOOLEAN · DEFAULT true | Added in migration 030. Covers the General event type. |
+| general_slack | BOOLEAN · DEFAULT true | Added in migration 030. |
+| onboarding_step_email | BOOLEAN · DEFAULT true | Added in migration 030. |
+| onboarding_step_slack | BOOLEAN · DEFAULT true | Added in migration 030. |
+| announcement_email_prompted_at | TIMESTAMP · nullable | Added in migration 030. Set on the first write of announcement_email. Null means the member has not been asked yet. |
 | updated_at | TIMESTAMP | Last changed. |
 
 **Rules:**
 - In-app always on — no column, no toggle
 - Email and Slack may both be false for any event type (amended 2026-12-16)
 - Slack does not fall back to email when slack_user_id is null; a toggle the user turned off is never overridden (amended 2026-12-16)
-- Created with all values = true on first approval
+- Every member-facing event type has an email and a Slack toggle; an event with none is in-app only (amended 2026-12-16)
+- Created with column defaults on first approval, or on first GET/PATCH of /api/notification-preferences/me. All true except the announcement pair
+- Parental Consent Reminder has no columns: it goes to the guardian's email, outside the member's toggles
 - Adding new event types requires schema migration — accepted tradeoff
 
 ---

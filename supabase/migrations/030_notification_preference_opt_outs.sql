@@ -1,9 +1,10 @@
 -- Migration 030: notification_preferences, an opt-out for every event, and the
 -- one-time announcement email prompt.
 --
--- STATUS: NOT APPLIED. Listed under Needs Decision in docs/SESSION_STATE.md. It adds
--- fields to a table whose shape docs/03_data_model.md declares final, so 03 needs the
--- same amendment before this runs. The app is written to work with or without it:
+-- STATUS: approved by Gautham 2026-12-16, including the reset of existing rows below.
+-- docs/03_data_model.md is amended to match. Apply manually in the Supabase SQL editor
+-- (no CLI or database credentials in the repo), then remove the `?` on the five new
+-- fields in types/notification-preferences.ts. The app works with or without it:
 -- until it is applied, General and Onboarding Step notifications are in-app only.
 --
 -- Decisions it implements (2026-12-16):
