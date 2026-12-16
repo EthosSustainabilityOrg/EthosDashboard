@@ -32,8 +32,8 @@
  */
 import { after } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
-import { isEmailConfigured, sendEmail } from '@/lib/resend';
-import { sendDirectMessage } from '@/lib/slack';
+import { isEmailConfigured, sendEmail, sendEmailBatch } from '@/lib/resend';
+import { sendDirectMessage, slackTextToPlain } from '@/lib/slack';
 import type { NotificationEventType } from '@/types/notifications';
 
 export type { NotificationEventType };
@@ -264,6 +264,270 @@ async function deliverSlack(
   }
 }
 
+// ── Announcements ───────────────────────────────────────────────────────────
+
+const INSERT_CHUNK_SIZE = 500;
+const PAGE_SIZE = 1000;
+const EMAIL_BATCH_SIZE = 100;
+
+type AnnouncementRecipient = {
+  user_id: string;
+  personal_email: string | null;
+  ethos_email: string | null;
+  slack_user_id: string | null;
+};
+
+type AnnouncementPreferenceRow = {
+  user_id: string;
+  announcement_email: boolean;
+  announcement_slack: boolean;
+  announcement_email_prompted_at: string | null;
+};
+
+type ChannelRow = {
+  user_id: string;
+  sent_to_email: string | null;
+  sent_to_slack_user_id: string | null;
+  channel: 'Email' | 'Slack';
+  status: 'Sent' | 'Failed';
+};
+
+export type AnnouncementInput = {
+  announcementId: string;
+  /** The announcement as Slack sent it: Slack markup and entities intact. */
+  content: string;
+};
+
+/**
+ * Notify every member of a new announcement, after the response is sent.
+ *
+ * Built for one event fanned out to about 500 members, so it does not go through
+ * deliverNotification (three queries and up to two API calls per member). Instead:
+ *  1. One in-app row per member, bulk inserted. Always, regardless of preferences.
+ *  2. Email to members whose announcement_email is on, through Resend's batch
+ *     endpoint, 100 per call.
+ *  3. A Slack DM to members whose announcement_slack is on and who have connected
+ *     Slack. No fallback to email.
+ *
+ * Members are users with onboarding_complete = true: approved and unlocked, plus Board
+ * and Lead accounts, which are created with it set. Applicants still on /pending are not
+ * members yet and cannot open the inbox.
+ *
+ * External sends need migration 030. Before it, every existing row still has the old
+ * announcement_email = true default and nobody has been asked, so the preference read
+ * selects announcement_email_prompted_at and, when that column is missing, sends
+ * nothing outside the app.
+ */
+export function notifyAnnouncement(input: AnnouncementInput): void {
+  after(() => deliverAnnouncement(input));
+}
+
+async function deliverAnnouncement({ announcementId, content }: AnnouncementInput): Promise<void> {
+  const eventType: NotificationEventType = 'Announcement';
+  const subject = DEFAULT_SUBJECTS.Announcement;
+  const body = slackTextToPlain(content);
+
+  try {
+    const recipients = await loadAnnouncementRecipients();
+    if (recipients.length === 0) return;
+
+    // 1. In-app rows for every member.
+    for (const chunk of chunked(recipients, INSERT_CHUNK_SIZE)) {
+      const { error } = await supabaseAdmin.from('notifications').insert(
+        chunk.map((recipient) => ({
+          user_id: recipient.user_id,
+          channel: 'InApp',
+          event_type: eventType,
+          subject,
+          body,
+          is_read: false,
+          status: 'Sent',
+        })),
+      );
+      if (error) {
+        await logFailure('Supabase', null, eventType, `In-app insert failed for ${chunk.length} members (announcement ${announcementId}): ${error.message}`);
+      }
+    }
+
+    // 2. Who opted in. Rows with both toggles off are not fetched.
+    const optedIn = await loadAnnouncementOptIns(announcementId);
+    if (optedIn.size === 0) return;
+
+    const emailTargets: { userId: string; to: string }[] = [];
+    const slackTargets: { userId: string; slackUserId: string }[] = [];
+    for (const recipient of recipients) {
+      const prefs = optedIn.get(recipient.user_id);
+      if (!prefs) continue;
+      const to = recipient.ethos_email ?? recipient.personal_email;
+      if (prefs.announcement_email && to) emailTargets.push({ userId: recipient.user_id, to });
+      if (prefs.announcement_slack && recipient.slack_user_id) {
+        slackTargets.push({ userId: recipient.user_id, slackUserId: recipient.slack_user_id });
+      }
+    }
+
+    await Promise.all([
+      deliverAnnouncementEmails(announcementId, subject, body, emailTargets),
+      deliverAnnouncementSlack(announcementId, subject, content, slackTargets),
+    ]);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown delivery error';
+    await logFailure('Supabase', null, eventType, `Announcement ${announcementId}: ${message}`).catch(() => undefined);
+  }
+}
+
+async function loadAnnouncementRecipients(): Promise<AnnouncementRecipient[]> {
+  const recipients: AnnouncementRecipient[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabaseAdmin
+      .from('users')
+      .select('user_id, personal_email, ethos_email, slack_user_id')
+      .eq('onboarding_complete', true)
+      .order('user_id')
+      .range(from, from + PAGE_SIZE - 1)
+      .returns<AnnouncementRecipient[]>();
+    if (error) throw new Error(`Member lookup failed: ${error.message}`);
+    recipients.push(...(data ?? []));
+    if (!data || data.length < PAGE_SIZE) return recipients;
+  }
+}
+
+async function loadAnnouncementOptIns(announcementId: string): Promise<Map<string, AnnouncementPreferenceRow>> {
+  const optedIn = new Map<string, AnnouncementPreferenceRow>();
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabaseAdmin
+      .from('notification_preferences')
+      .select('user_id, announcement_email, announcement_slack, announcement_email_prompted_at')
+      .or('announcement_email.eq.true,announcement_slack.eq.true')
+      .order('user_id')
+      .range(from, from + PAGE_SIZE - 1)
+      .returns<AnnouncementPreferenceRow[]>();
+
+    if (error) {
+      // 42703: migration 030 not applied. In-app only, by design, and not alerted.
+      if (error.code !== UNDEFINED_COLUMN) {
+        await logFailure('Supabase', null, 'Announcement', `Preference lookup failed for announcement ${announcementId}, sent in-app only: ${error.message}`);
+      }
+      return new Map();
+    }
+
+    for (const row of data ?? []) optedIn.set(row.user_id, row);
+    if (!data || data.length < PAGE_SIZE) return optedIn;
+  }
+}
+
+async function deliverAnnouncementEmails(
+  announcementId: string,
+  subject: string,
+  body: string,
+  targets: { userId: string; to: string }[],
+): Promise<void> {
+  if (targets.length === 0) return;
+
+  const failedRows = (batch: { userId: string; to: string }[]): ChannelRow[] =>
+    batch.map(({ userId, to }) => ({ user_id: userId, sent_to_email: to, sent_to_slack_user_id: null, channel: 'Email', status: 'Failed' }));
+
+  // Unconfigured: Failed audit rows, no Board alert, same as single delivery.
+  if (!isEmailConfigured()) {
+    await recordChannelRows('Announcement', subject, body, failedRows(targets));
+    return;
+  }
+
+  const html = renderEmailHtml(subject, body);
+  const batches = chunked(targets, EMAIL_BATCH_SIZE);
+
+  for (const [index, batch] of batches.entries()) {
+    let lastError = 'Unknown Resend error';
+    let sent = false;
+
+    for (let attempt = 1; attempt <= EMAIL_MAX_ATTEMPTS && !sent; attempt += 1) {
+      try {
+        await sendEmailBatch(
+          batch.map(({ to }) => ({ to, subject, html })),
+          `announcement-${announcementId}-${index}`,
+        );
+        sent = true;
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : lastError;
+        if (attempt < EMAIL_MAX_ATTEMPTS) await sleep(EMAIL_BACKOFF_BASE_MS * 2 ** (attempt - 1));
+      }
+    }
+
+    if (sent) {
+      await recordChannelRows('Announcement', subject, body, batch.map(({ userId, to }) => ({
+        user_id: userId, sent_to_email: to, sent_to_slack_user_id: null, channel: 'Email', status: 'Sent',
+      })));
+    } else {
+      await recordChannelRows('Announcement', subject, body, failedRows(batch));
+      await logFailure('Resend', null, 'Announcement', `Batch ${index + 1} of ${batches.length} (${batch.length} emails) for announcement ${announcementId} failed after ${EMAIL_MAX_ATTEMPTS} attempts: ${lastError}`);
+    }
+  }
+}
+
+async function deliverAnnouncementSlack(
+  announcementId: string,
+  subject: string,
+  slackContent: string,
+  targets: { userId: string; slackUserId: string }[],
+): Promise<void> {
+  if (targets.length === 0) return;
+
+  if (!process.env.SLACK_BOT_TOKEN) {
+    await recordChannelRows('Announcement', subject, slackTextToPlain(slackContent), targets.map(({ userId, slackUserId }) => ({
+      user_id: userId, sent_to_email: null, sent_to_slack_user_id: slackUserId, channel: 'Slack', status: 'Failed',
+    })));
+    return;
+  }
+
+  // The content is already Slack mrkdwn, so it is passed through, not escaped.
+  // Sequential on purpose: Slack rate-limits conversations.open and chat.postMessage.
+  const rows: ChannelRow[] = [];
+  let failures = 0;
+  let lastError = '';
+  for (const { userId, slackUserId } of targets) {
+    try {
+      await sendDirectMessage(slackUserId, `*${escapeSlack(subject)}*\n${slackContent}`);
+      rows.push({ user_id: userId, sent_to_email: null, sent_to_slack_user_id: slackUserId, channel: 'Slack', status: 'Sent' });
+    } catch (error) {
+      failures += 1;
+      lastError = error instanceof Error ? error.message : 'Unknown Slack error';
+      rows.push({ user_id: userId, sent_to_email: null, sent_to_slack_user_id: slackUserId, channel: 'Slack', status: 'Failed' });
+    }
+  }
+
+  await recordChannelRows('Announcement', subject, slackTextToPlain(slackContent), rows);
+  if (failures > 0) {
+    await logFailure('Slack', null, 'Announcement', `${failures} of ${targets.length} DMs for announcement ${announcementId} failed. Last error: ${lastError}`);
+  }
+}
+
+/** Bulk form of recordChannelRow, for fan-out. */
+async function recordChannelRows(
+  eventType: NotificationEventType,
+  subject: string,
+  body: string,
+  rows: ChannelRow[],
+): Promise<void> {
+  const readAt = new Date().toISOString();
+  for (const chunk of chunked(rows, INSERT_CHUNK_SIZE)) {
+    await supabaseAdmin.from('notifications').insert(
+      chunk.map((row) => ({
+        ...row,
+        event_type: eventType,
+        subject,
+        body,
+        is_read: true,
+        read_at: readAt,
+      })),
+    );
+  }
+}
+
+function chunked<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
+  return chunks;
+}
+
 async function recordChannelRow(
   userId: string,
   eventType: NotificationEventType,
@@ -291,7 +555,7 @@ async function recordChannelRow(
 
 async function logFailure(
   integration: 'Resend' | 'Slack' | 'Supabase',
-  userId: string,
+  userId: string | null,
   eventType: NotificationEventType,
   message: string,
 ): Promise<void> {

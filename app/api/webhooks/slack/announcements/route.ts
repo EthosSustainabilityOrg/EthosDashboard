@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { verifySlackSignature } from '@/lib/slack';
+import { notifyAnnouncement } from '@/lib/notifications';
 
 type SlackAnnouncementsResponse =
   | { received: true }
@@ -19,6 +20,8 @@ type SlackMessageEvent = {
   type: string;
   channel: string;
   ts: string;
+  subtype?: string;
+  thread_ts?: string;
   text?: string;
   user?: string;
   username?: string;
@@ -40,6 +43,18 @@ type OrgSettingValue = {
 type ExistingAnnouncement = {
   announcement_id: string;
 };
+
+/**
+ * Whether a synced message should notify members. Only a top-level post does: a plain
+ * user message, or one from a bot or workflow. Thread replies ("thanks!") and system
+ * notices such as channel_join are still synced as before, but must not page every
+ * member. Edits and deletes carry no top-level text and are never synced at all.
+ */
+function isTopLevelPost(event: SlackMessageEvent): boolean {
+  const isReply = event.thread_ts !== undefined && event.thread_ts !== event.ts;
+  const isPost = event.subtype === undefined || event.subtype === 'bot_message';
+  return isPost && !isReply;
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' ? value as Record<string, unknown> : null;
@@ -152,7 +167,9 @@ export async function POST(req: NextRequest): Promise<NextResponse<SlackAnnounce
     return NextResponse.json({ received: true });
   }
 
-  await supabaseAdmin
+  // slack_message_id is UNIQUE, so if Slack retries the event and both deliveries get
+  // past the check above, only one insert returns a row, and only that one notifies.
+  const { data: inserted } = await supabaseAdmin
     .from('announcements')
     .insert({
       slack_message_id: slackMessageId,
@@ -160,7 +177,14 @@ export async function POST(req: NextRequest): Promise<NextResponse<SlackAnnounce
       posted_by_slack_user: getPostedBySlackUser(event),
       content,
       posted_at: postedAt,
-    });
+    })
+    .select('announcement_id')
+    .maybeSingle<ExistingAnnouncement>();
+
+  // Runs after the response, so Slack gets its 200 within its 3-second window.
+  if (inserted && isTopLevelPost(event)) {
+    notifyAnnouncement({ announcementId: inserted.announcement_id, content });
+  }
 
   return NextResponse.json({ received: true });
 }
