@@ -7,6 +7,7 @@ import type { ApiResponse } from '@/types/api';
 import type { Task } from '@/types/tasks';
 import { Tag } from '@/components/ui/Tag';
 import { MetricCard } from '@/components/dashboard/MetricCard';
+import { AnnouncementEmailPrompt } from '@/components/account/AnnouncementEmailPrompt';
 import { formatDate } from '@/lib/format-date';
 
 type CurrentUser = {
@@ -238,6 +239,8 @@ export default async function HomePage() {
           {getChapterName(user)} · Member since {formatMonthYear(user?.created_at ?? new Date().toISOString())}
         </p>
       </header>
+
+      <AnnouncementEmailPrompt />
 
       <section className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard label="Active projects" value={activeProjectsCount ?? 0} href={boardMetricHref} />
