@@ -4,8 +4,8 @@
 
 ### Channels
 - **In-app** — always on for every user, every event. Cannot be disabled. Shows in notification inbox (bell icon in sidebar).
-- **Email** — on by default. Toggleable per event type. Cannot be disabled if Slack is also off.
-- **Slack DM** — on by default. Toggleable per event type. Cannot be disabled if email is also off. Falls back to email only if slack_user_id is null.
+- **Email** — on by default except Announcement. Toggleable per event type. Email and Slack may both be off (amended 2026-12-16).
+- **Slack DM** — on by default except Announcement. Toggleable per event type. Does not fall back to email when slack_user_id is null (amended 2026-12-16).
 
 ### Every notification triggers all three channels simultaneously (subject to preferences).
 

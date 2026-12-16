@@ -14,10 +14,8 @@
  * /api/notification-preferences/me. Every toggle defaults to true except the
  * announcement pair once migration 030 is applied.
  *
- * Constraint enforced in API (PATCH /api/notification-preferences/me):
- *  - For each event type except Announcement, email and Slack cannot both be false
- *    simultaneously. Announcement is in-app only by default (decision 2026-12-16).
- *    In-app provides the baseline and is always on regardless.
+ * Email and Slack may both be false for any event type (decision 2026-12-16): the
+ * in-app record is always written, and the settings page recommends keeping both on.
  *
  * If slack_user_id is null on the user record, Slack preferences are saved
  * but have no effect until the user connects Slack. Slack does not fall back to

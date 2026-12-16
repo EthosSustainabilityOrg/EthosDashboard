@@ -46,8 +46,7 @@ export type NotificationStatus = 'Sent' | 'Failed' | 'Bounced';
  *
  * Delivery rules:
  *  - In-app is always on; cannot be disabled
- *  - Email and Slack are toggleable per event type (not both can be false, except
- *    Announcement, which is in-app only by default)
+ *  - Email and Slack are toggleable per event type, and both may be off
  *  - Slack does not fall back to email: a toggle the user turned off is never
  *    overridden (decision 2026-12-16)
  *  - Failed notifications retry up to 3 times; after 3 failures Board is alerted

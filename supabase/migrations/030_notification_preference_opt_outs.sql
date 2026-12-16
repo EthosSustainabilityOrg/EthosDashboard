@@ -35,6 +35,5 @@ UPDATE public.notification_preferences
   WHERE announcement_email_prompted_at IS NULL;
 
 -- No RLS change: the existing select/update policies on this table cover new columns.
--- The "email and Slack cannot both be false" rule is enforced in
--- PATCH /api/notification-preferences/me, which now exempts Announcement, since
--- in-app only is that event's default.
+-- The "email and Slack cannot both be false" rule noted in 020 was dropped on
+-- 2026-12-16; it was API-only and no constraint exists to remove.

@@ -10,30 +10,24 @@ type PreferenceField = {
 }[keyof NotificationPreferences];
 type PreferencePatch = Partial<Record<PreferenceField, boolean>>;
 
-type PreferencePair = {
-  email: PreferenceField;
-  slack: PreferenceField;
-  /** Whether email and Slack may both be off for this event. */
-  allowBothOff: boolean;
-};
-
-const PREFERENCE_PAIRS: ReadonlyArray<PreferencePair> = [
-  { email: 'application_received_email', slack: 'application_received_slack', allowBothOff: false },
-  { email: 'application_approved_email', slack: 'application_approved_slack', allowBothOff: false },
-  { email: 'application_rejected_email', slack: 'application_rejected_slack', allowBothOff: false },
-  { email: 'task_assigned_email', slack: 'task_assigned_slack', allowBothOff: false },
-  { email: 'task_updated_email', slack: 'task_updated_slack', allowBothOff: false },
-  { email: 'badge_awarded_email', slack: 'badge_awarded_slack', allowBothOff: false },
-  { email: 'role_changed_email', slack: 'role_changed_slack', allowBothOff: false },
-  // Announcements are in-app only by default (decision 2026-12-16), so both off is
-  // the normal state, not an invalid one.
-  { email: 'announcement_email', slack: 'announcement_slack', allowBothOff: true },
-  // Added by migration 030. Only accepted once the columns exist.
-  { email: 'general_email', slack: 'general_slack', allowBothOff: false },
-  { email: 'onboarding_step_email', slack: 'onboarding_step_slack', allowBothOff: false },
+/**
+ * Every toggle column. Email and Slack may both be off for any event (decision
+ * 2026-12-16): the in-app record is always written, and the settings page recommends
+ * keeping both on rather than enforcing it. The general_* and onboarding_step_*
+ * columns arrive with migration 030 and are refused until they exist.
+ */
+const PREFERENCE_FIELDS: ReadonlyArray<PreferenceField> = [
+  'application_received_email', 'application_received_slack',
+  'application_approved_email', 'application_approved_slack',
+  'application_rejected_email', 'application_rejected_slack',
+  'task_assigned_email', 'task_assigned_slack',
+  'task_updated_email', 'task_updated_slack',
+  'badge_awarded_email', 'badge_awarded_slack',
+  'role_changed_email', 'role_changed_slack',
+  'announcement_email', 'announcement_slack',
+  'general_email', 'general_slack',
+  'onboarding_step_email', 'onboarding_step_slack',
 ];
-
-const PREFERENCE_FIELDS: ReadonlyArray<PreferenceField> = PREFERENCE_PAIRS.flatMap((pair) => [pair.email, pair.slack]);
 
 function isPreferenceField(value: string): value is PreferenceField {
   return PREFERENCE_FIELDS.includes(value as PreferenceField);
@@ -49,15 +43,6 @@ function parsePreferencePatch(value: unknown): PreferencePatch | null {
   }
 
   return patch;
-}
-
-function preferencesAreValid(preferences: NotificationPreferences): boolean {
-  return PREFERENCE_PAIRS.every(({ email, slack, allowBothOff }) => {
-    if (allowBothOff) return true;
-    // A pair whose columns do not exist yet (migration 030 unapplied) is not checked.
-    if (preferences[email] === undefined || preferences[slack] === undefined) return true;
-    return preferences[email] || preferences[slack];
-  });
 }
 
 /**
@@ -129,15 +114,6 @@ export async function PATCH(req: NextRequest): Promise<NextResponse<ApiResponse<
   if (unavailable) {
     return NextResponse.json(
       { data: null, error: { code: 'VALIDATION_ERROR', message: 'That notification setting is not available yet' } },
-      { status: 400 }
-    );
-  }
-
-  const mergedPreferences: NotificationPreferences = { ...currentPreferences, ...patch };
-
-  if (!preferencesAreValid(mergedPreferences)) {
-    return NextResponse.json(
-      { data: null, error: { code: 'VALIDATION_ERROR', message: 'Email and Slack cannot both be disabled for an event type' } },
       { status: 400 }
     );
   }

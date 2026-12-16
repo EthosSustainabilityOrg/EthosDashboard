@@ -6,7 +6,7 @@ All primary keys use UUID unless noted. Integer IDs are used for lookup/referenc
 - `org_roles`: "Admin" renamed to "Board"
 - `notifications`: added `is_read` BOOLEAN, `read_at` TIMESTAMP nullable
 - `notifications`: confirmed as both audit log and in-app inbox — no separate notifications_inbox table. is_read and read_at drive the bell icon and unread count.
-- `notification_preferences`: in-app notifications always on — no column needed. Email and Slack are the only toggleable channels per event. Constraint: email and Slack cannot both be disabled for an event type since in-app covers baseline.
+- `notification_preferences`: in-app notifications always on — no column needed. Email and Slack are the only toggleable channels per event. Email and Slack may both be disabled for an event type, since in-app covers the baseline (amended 2026-12-16).
 - `notification_preferences`: Slack notifications fall back to email only if `slack_user_id` is null on the user record.
 - `recents`: reference_id has no FK constraint — cannot FK to two tables. Cascade deletion handled via database trigger or API-level cleanup when a project or file is deleted. Dwell-time trigger (3–5 seconds on page, not on click). Database keeps 20 rows per user max, UI displays 10.
 - `badges`: added `badge_category` ENUM (Participation, Achievement). Participation badges have optional `project_id` FK. Achievement badges must have `project_id` = null — enforced via CHECK constraint.
@@ -431,8 +431,8 @@ Per-user, per-event toggles for email and Slack. In-app always on.
 
 **Rules:**
 - In-app always on — no column, no toggle
-- Email and Slack cannot both be false for any event type — enforced in API
-- Slack falls back to email if slack_user_id is null
+- Email and Slack may both be false for any event type (amended 2026-12-16)
+- Slack does not fall back to email when slack_user_id is null; a toggle the user turned off is never overridden (amended 2026-12-16)
 - Created with all values = true on first approval
 - Adding new event types requires schema migration — accepted tradeoff
 
