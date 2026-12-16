@@ -16,11 +16,15 @@
  *
  * Delivery rules, from docs/06_notifications_and_edge_cases.md and 04_infrastructure.md:
  *  - In-app is always on.
- *  - Email and Slack follow the per-event toggles. Events with no toggle columns are
- *    not opt-out and go to both.
- *  - Slack falls back to email when the user has no slack_user_id.
- *  - Email retries up to 3 times with exponential backoff. After the final failure the
- *    Board is alerted through system_logs.
+ *  - Email and Slack follow the per-event toggles, and every event has them (decision
+ *    2026-12-16). An event with no toggle, or whose toggle cannot be read, is in-app
+ *    only. Announcements default to in-app only until the member opts in.
+ *  - A toggle the user turned off is never overridden. Slack does not fall back to
+ *    email when the user has no slack_user_id; that departs from docs/06:8 because the
+ *    fallback sent email to members who had turned email off.
+ *  - Email retries up to 3 times with exponential backoff, inside this invocation.
+ *    After the final failure the Board is alerted through system_logs. There is no
+ *    durable retry queue (decision 2026-12-16: later).
  *  - Email goes to ethos_email once assigned, else personal_email. A parental consent
  *    reminder goes to the guardian and never to Slack.
  *
@@ -37,18 +41,34 @@ export type { NotificationEventType };
 type PreferenceColumns = {
   email: string;
   slack: string;
+  /** What applies when the user has no preferences row yet. Matches the column defaults. */
+  defaultOn: boolean;
 };
 
-/** Event type to its notification_preferences columns (migration 020). */
+/**
+ * Event type to its notification_preferences columns (migrations 020 and 030).
+ *
+ * Every event a member receives has a toggle they can turn off in Account settings
+ * (decision 2026-12-16). An event missing from this map is in-app only, so a new
+ * event type cannot start sending email or Slack before it has a setting.
+ *
+ * Parental Consent Reminder is deliberately absent: it goes to the guardian, not the
+ * member, and is handled separately below.
+ */
 const PREFERENCE_COLUMNS: Partial<Record<NotificationEventType, PreferenceColumns>> = {
-  'Application Received': { email: 'application_received_email', slack: 'application_received_slack' },
-  'Application Approved': { email: 'application_approved_email', slack: 'application_approved_slack' },
-  'Application Rejected': { email: 'application_rejected_email', slack: 'application_rejected_slack' },
-  'Task Assigned': { email: 'task_assigned_email', slack: 'task_assigned_slack' },
-  'Task Updated': { email: 'task_updated_email', slack: 'task_updated_slack' },
-  'Badge Awarded': { email: 'badge_awarded_email', slack: 'badge_awarded_slack' },
-  'Role Changed': { email: 'role_changed_email', slack: 'role_changed_slack' },
-  Announcement: { email: 'announcement_email', slack: 'announcement_slack' },
+  'Application Received': { email: 'application_received_email', slack: 'application_received_slack', defaultOn: true },
+  'Application Approved': { email: 'application_approved_email', slack: 'application_approved_slack', defaultOn: true },
+  'Application Rejected': { email: 'application_rejected_email', slack: 'application_rejected_slack', defaultOn: true },
+  'Task Assigned': { email: 'task_assigned_email', slack: 'task_assigned_slack', defaultOn: true },
+  'Task Updated': { email: 'task_updated_email', slack: 'task_updated_slack', defaultOn: true },
+  'Badge Awarded': { email: 'badge_awarded_email', slack: 'badge_awarded_slack', defaultOn: true },
+  'Role Changed': { email: 'role_changed_email', slack: 'role_changed_slack', defaultOn: true },
+  // In-app only until the member opts in (decision 2026-12-16).
+  Announcement: { email: 'announcement_email', slack: 'announcement_slack', defaultOn: false },
+  // Migration 030. Until it is applied the select below fails, and these fall back to
+  // in-app only rather than sending without a setting.
+  General: { email: 'general_email', slack: 'general_slack', defaultOn: true },
+  'Onboarding Step': { email: 'onboarding_step_email', slack: 'onboarding_step_slack', defaultOn: true },
 };
 
 /** Used when a call site has no subject of its own; an email always needs one. */
@@ -65,6 +85,9 @@ const DEFAULT_SUBJECTS: Record<NotificationEventType, string> = {
   'Parental Consent Reminder': 'Ethos parental consent reminder',
   General: 'Ethos Dashboard update',
 };
+
+/** Postgres error code for a column that does not exist. */
+const UNDEFINED_COLUMN = '42703';
 
 const EMAIL_MAX_ATTEMPTS = 3;
 const EMAIL_BACKOFF_BASE_MS = 500;
@@ -132,31 +155,48 @@ async function deliverNotification(input: NotificationInput): Promise<void> {
     const isGuardianReminder = eventType === 'Parental Consent Reminder';
     const columns = PREFERENCE_COLUMNS[eventType];
 
-    let emailAllowed = true;
-    let slackAllowed = !isGuardianReminder;
+    // In-app only unless a setting below says otherwise.
+    let emailAllowed = false;
+    let slackAllowed = false;
 
-    if (columns) {
-      const { data: prefs } = await supabaseAdmin
+    if (isGuardianReminder) {
+      // Addressed to the guardian, so the member's own toggles do not govern it.
+      emailAllowed = true;
+    } else if (columns) {
+      const { data: prefs, error: prefsError } = await supabaseAdmin
         .from('notification_preferences')
         .select(`${columns.email}, ${columns.slack}`)
         .eq('user_id', userId)
         .maybeSingle<PreferenceRow>();
 
-      // No preferences row yet means defaults, and every toggle defaults to true.
-      emailAllowed = prefs ? prefs[columns.email] !== false : true;
-      slackAllowed = prefs ? prefs[columns.slack] !== false : true;
+      if (prefsError) {
+        // Fail closed: the in-app row is already written, and nothing goes out without
+        // a setting. 42703 (undefined column) is the expected case while migration 030
+        // is unapplied; alerting on it would put a Board alert on every General event.
+        if (prefsError.code !== UNDEFINED_COLUMN) {
+          await logFailure('Supabase', userId, eventType, `Preference lookup failed, sent in-app only: ${prefsError.message}`);
+        }
+      } else if (prefs) {
+        emailAllowed = prefs[columns.email] === true;
+        slackAllowed = prefs[columns.slack] === true;
+      } else {
+        // No preferences row yet: the column defaults apply.
+        emailAllowed = columns.defaultOn;
+        slackAllowed = columns.defaultOn;
+      }
     }
 
-    // Slack falls back to email when the user has not connected Slack.
+    // A toggle the user turned off is never overridden. In particular Slack no longer
+    // falls back to email when the user has not connected Slack: a member who turned
+    // email off for an event gets it in-app only until Slack is connected.
     const slackTarget = slackAllowed ? recipient.slack_user_id : null;
-    const wantsEmail = emailAllowed || (slackAllowed && !recipient.slack_user_id);
 
     const emailTarget = isGuardianReminder
       ? recipient.guardian_email
       : recipient.ethos_email ?? recipient.personal_email;
 
     await Promise.all([
-      wantsEmail && emailTarget
+      emailAllowed && emailTarget
         ? deliverEmail(userId, eventType, subject, body, emailTarget)
         : Promise.resolve(),
       slackTarget
