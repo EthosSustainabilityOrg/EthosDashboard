@@ -6,6 +6,7 @@ import { createBrowserClient } from '@supabase/ssr';
 import type { ApiResponse } from '@/types/api';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { NotificationSettings } from '@/components/account/NotificationSettings';
 import { formatDate } from '@/lib/format-date';
 
 type AccountUser = {
@@ -134,6 +135,8 @@ export default function AccountPage() {
           </Button>
         </div>
       </div>
+
+      {user ? <NotificationSettings /> : null}
     </div>
   );
 }
