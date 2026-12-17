@@ -1020,8 +1020,41 @@ not run.
 - Gautham applies 030, then the `?` removal in the types file.
 - `RESEND_FROM_ADDRESS` set in Vercel, and `ethossustainability.org` verified in Resend
   through DNS by whoever manages it.
-- Any join notices or thread replies already stored stay on the Announcements page (see
-  Questions).
+- Any join notices or thread replies already stored stay on the Announcements page until
+  the cleanup below is run.
+
+---
+
+## 2026-12-17 — Announcements cleanup SQL (not run)
+
+Answers relayed from Gautham's session on 2026-12-17: keep `file_share` (image or file
+posts) as announcements, as built, so no code change; and write a one-off cleanup for the
+replies and notices stored before `26ecf3a`, previewed first, not run.
+
+### What changed
+
+- `supabase/cleanup/2026-12-17_announcements_replies_and_notices.sql` (new; a new
+  `supabase/cleanup/` folder, deliberately outside `migrations/` and unnumbered). Steps:
+  1. SELECT preview of channel notices, matched by Slack's fixed notice text
+     (`<@U…> has joined the channel`, left, topic/purpose set, renamed, pinned, archived).
+  2. SELECT of every row, to pick out thread replies by eye.
+  3. DELETE of the step 1 rows, same pattern, commented out.
+  4. DELETE by `announcement_id` list for the replies chosen in step 2, commented out.
+  Pasting the whole file runs only the two SELECTs.
+
+### What was verified
+
+- Read `014_announcements.sql`, `027`, `029`: no table has a foreign key to
+  `announcements`, so the deletes cascade nowhere.
+- Not run against any database; the regex was not tested against real rows.
+
+### What is still open
+
+- Thread replies cannot be found automatically: the table never stored `thread_ts` or the
+  subtype. Step 2 is a manual review. Finding them exactly would need Slack's
+  `conversations.history` for the channel (replies are absent from it), which is not
+  wired.
+- Gautham runs the file himself, then the item drops off.
 
 ---
 
@@ -1065,15 +1098,9 @@ not run.
 - When manually creating Board/Lead users in Supabase, always set `onboarding_complete = true`
 - Resend: verify `ethossustainability.org` in Resend through DNS, then set `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` = `Ethos Sustainability <notifications@ethossustainability.org>` in Vercel. There is no fallback sender in code since `cb4dcb3`
 - Apply migration 030 in the Supabase SQL editor (approved 2026-12-16; Gautham is running it): paste `supabase/migrations/030_notification_preference_opt_outs.sql` whole. Then remove the `?` on its five fields in `types/notification-preferences.ts`
+- Optional: run `supabase/cleanup/2026-12-17_announcements_replies_and_notices.sql` in the SQL editor to remove notices and replies stored before `26ecf3a`. Pasting it whole runs only the previews; uncomment the DELETEs after checking them
 
 ## Questions for Gautham
 
-The three rounds of notification questions are answered (see the "Notification
-decisions" sections). From the third round:
-
-1. **Already-stored noise:** any thread replies or join notices synced before `26ecf3a`
-   are still in `announcements` and on the Announcements page. Want a one-off cleanup?
-   It would be a production delete, so it should be a SQL statement you review and run,
-   not something done from here.
-2. **Posts with images:** I kept `file_share` messages as announcements so a post with an
-   image is not lost. OK?
+All notification questions are answered (see the "Notification decisions" sections and
+the 2026-12-17 cleanup section). Nothing open from this work.
