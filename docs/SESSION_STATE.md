@@ -1200,6 +1200,97 @@ Committed locally, **not pushed, not deployed**. This was Next priorities item 4
 
 ---
 
+## 2026-12-17 — Responsive pass on the pages
+
+Committed locally, **not pushed, not deployed**. This was Next priorities item 5.
+`FullSidebarLayout.tsx` was not touched.
+
+### What changed
+
+`8f7289a`, seven files. Everything below `sm` or `md` stacks; at `md` and up the layout
+is unchanged except the Training policy rows.
+- `components/files/FileCard.tsx`: the card is a grid item with `min-width: auto`, so
+  its `truncate` title's full width stretched the card to 530px on a 375px screen.
+  `min-w-0` on the card, and the chip row wraps.
+- `components/fundraising/ContactCard.tsx`: a long email could not wrap and the Edit
+  and Delete buttons were pushed off-screen. Below `sm` the buttons sit under the
+  details; `min-w-0` and `break-words` on the details.
+- `components/work/TaskListView.tsx` (My Work) and
+  `components/project-detail/ProjectTaskListView.tsx` (project Tasks tab): title,
+  project chip, status and a fixed `w-24` date shared one row, leaving the title about
+  15px wide with the chip drawn over it. Below `sm` the title gets its own line and the
+  details wrap beneath it.
+- `components/training/PolicyDocumentList.tsx`: the status pill plus "Mark as reviewed"
+  took the whole row and the document title rendered at **zero width**, so a member could
+  not see which policy they were acknowledging. Stacked below `lg` (not `sm`): at 768 the
+  sidebar leaves about 464px and the title still truncated to 143px.
+- `components/ui/ProgressSteps.tsx`: the wizard step labels ran into each other
+  ("ApplicationSettings"). `max-w-full` so their `truncate` actually applies.
+- `app/(auth)/layout.tsx`: the login page's `grid-cols-[2fr_3fr]` had no breakpoint, so at
+  375px the form got 202px and the page scrolled sideways to 404px. Stacks below `md`,
+  with a short brand band above the form. Not strictly a dashboard page, but it is the
+  first page every phone user sees.
+
+### What was verified, and how
+
+**Method.** Real rendered pages: `next dev` from this checkout, driven by headless
+Chrome over the DevTools protocol, viewport emulated. Signing in against production
+would have meant impersonating a real account and screenshotting minors' data, so
+instead the dev server pointed at a **local fake of Supabase auth and PostgREST**. It
+builds rows from each request's `select=` list, typed from the column types, CHECK
+enums and foreign keys in `supabase/migrations`, and serves a session cookie for a
+chosen role. So every page ran its real server component, API routes and client code.
+The fixtures are deliberately long: names like "Riverbank Restoration and Native
+Pollinator Garden Initiative", a 56-character email.
+
+For each page it measured `documentElement.scrollWidth`, every element past the right
+edge, and **every container whose content is wider than its box**. The third check
+matters: `<main>` in `FullSidebarLayout` is `overflow-y-auto`, which makes its
+`overflow-x` compute to `auto`, so overflow inside it never widens the document. A first
+pass using only the first two checks reported every page clean, and that was wrong.
+Every screenshot was also looked at by eye.
+
+**Pages and widths:**
+
+| Pages | Role | Widths |
+|---|---|---|
+| All 23 dashboard pages: home, account, announcements, badges, board, board/overview, board/budget, board/flags, board/logs, board/roles, directory, directory/[user_id], files, fundraising, lead-projects, my-projects, new-project, open-calls, projects/[id], projects/[id]/edit, projects/[id]/applications, training, work, plus the project Tasks tab (clicked open) | Board | 375 before and after the fix; all screenshots viewed |
+| Same 23 | Member, Project Lead | 375 after the fix (pages a role cannot reach redirect to /home, as designed) |
+| files, fundraising, training, work, new-project, login, home, board/overview, project Tasks tab | Board | 768 and 1280 after the fix |
+| login | none | 375, 768, 1280 |
+
+After the fix: `scrollWidth` equals the viewport on every page at every width, nothing
+past the edge, and the only wide container is the Chapter Breakdown table on
+board/overview, which already sits in its own `overflow-x-auto` (760px). The remaining
+flagged elements are deliberate `truncate` text and long values inside inputs.
+`tsc --noEmit` and `eslint` clean on all seven files; `git diff --stat` matched
+`--ignore-cr-at-eol`.
+
+**Fixture artifacts, not defects:**
+- The Project history chip on `directory/[user_id]` looked broken, but it shows
+  `type_name` (Event, Campaign, Program, HQ). The fake filled it with a long project
+  name. Left alone.
+- React duplicate-key warnings on /work: the fake reuses row ids across lists.
+
+### What is still open
+
+- **Not checked on a real phone or a real account.** The fake's data has the right
+  shape, but it is not production data, and Safari on iOS was not used (headless
+  Chrome only). A short click-through on a phone as Member is still worth doing.
+- Member and Lead could not open `projects/[id]`: the fixture project is not visible to
+  them, so they redirect. That page was checked as Board only, and its Member-only
+  pieces (the Flag button, for example) were not rendered.
+- Not opened: modals and sheets (Add File, Add Donation, task detail, confirm dialogs),
+  the Kanban views, the Files and Updates tabs on a project, and every `(onboarding)`
+  page apart from the checklist checked in the legal task.
+- Narrow but readable, left as-is: home "My tasks" rows wrap three words to a line at
+  375; the "Application level" tooltip in the wizard is still hover-only (noted
+  2026-10-17).
+- The fake-backend harness lives outside the repo (no test runner), like earlier drive
+  scripts. Committing it would make this pass repeatable; that is a decision for later.
+
+---
+
 ## Known remaining issues
 
 - ✅ Project delete implemented 2026-10-04, conditional, and specified at `13_api_spec_part1.md:419` — see "Needs Decision"
@@ -1225,8 +1316,7 @@ Committed locally, **not pushed, not deployed**. This was Next priorities item 4
 2. Resend setup: account, verify `ethossustainability.org` in Resend through DNS (see Needs Decision), then `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` in Vercel; there is no fallback sender. The client in `lib/resend.ts` is already correct against the real API, and as of 2026-12-16 every notification path except the two noted exceptions is routed through `lib/notifications.ts`, so this is setup only. After setting the key, check for `Email` rows with `status = 'Sent'` in `notifications`
 3. ✅ OpenSign code corrections and event gate, 2026-12-17 (`bd2f728`). Still owed: one curl against `https://sandbox.opensignlabs.com/api/v1.2/createdocument/{template_id}` once an OpenSign API token exists, to confirm the request body and the response id field; then fix `lib/opensign.ts` and the two send routes' extractors to match. See the 2026-12-17 OpenSign section
 4. ✅ Privacy Policy and Terms routes, 2026-12-17 (`1771230`), placeholder content only. **The text still needs a qualified human**; see the 2026-12-17 legal section
-5. Responsive pass on the remaining pages. The sidebar is fixed; the components are in better shape than first assumed (28 responsive `grid-cols` against 2 unprefixed), so this is smaller than it looked
-   - Static scan 2026-10-17 found nothing that needs changing. The 2 unprefixed grids are the step labels in `ApplicationForm.tsx` (2 or 4 short labels, fit at 375px). The only wide element, the `min-w-[760px]` table in `ChapterMetricsTable.tsx`, already sits in `overflow-x-auto`. One soft issue: the "Application level" tooltip in `ApplicationSettingsStep.tsx` opens on hover only. A static scan cannot catch flex rows that overflow, so the pass is not done until the signed-in pages are viewed at 375px, which needs someone signed in per role
+5. ✅ Responsive pass, 2026-12-17 (`8f7289a`). Every dashboard page rendered at 375 as Board, Member and Lead, and the changed pages at 768 and 1280, against a local fake backend. Still owed: a click-through on a real phone, plus modals, Kanban and the onboarding pages. See the 2026-12-17 responsive section
 6. Runtime verification as Member and Lead. Everything so far is Board-only plus typecheck, and all three recurring bug classes in this repo are invisible to the compiler
 7. Test full onboarding flow end to end
 
