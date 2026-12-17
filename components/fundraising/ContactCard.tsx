@@ -50,19 +50,19 @@ export function ContactCard({ contact, isBoard, onEdit, onDelete }: ContactCardP
   }
 
   return (
-    <article className="rounded-xl border border-sand bg-cream p-5">
-      <div className="flex items-start justify-between gap-4">
-        <div>
+    <article className="min-w-0 rounded-xl border border-sand bg-cream p-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="font-semibold text-espresso">{contact.name}</h3>
             <Badge label={contact.type} variant="neutral" />
           </div>
-          {contact.email ? <p className="mt-2 text-sm text-warm-gray">{contact.email}</p> : null}
+          {contact.email ? <p className="mt-2 break-words text-sm text-warm-gray">{contact.email}</p> : null}
           {contact.phone ? <p className="mt-1 text-sm text-warm-gray">{contact.phone}</p> : null}
         </div>
 
         {isBoard ? (
-          <div className="flex gap-2">
+          <div className="flex shrink-0 gap-2">
             <Button variant="ghost" size="sm" onClick={() => onEdit(contact)}>Edit</Button>
             <Button variant="ghost" size="sm" onClick={() => setConfirmOpen(true)}>Delete</Button>
           </div>

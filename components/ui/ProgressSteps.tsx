@@ -45,7 +45,7 @@ export function ProgressSteps({
                 }`}
               />
               <span
-                className={`truncate text-xs ${
+                className={`max-w-full truncate text-xs ${
                   isCurrent
                     ? 'font-bold text-espresso'
                     : isCompleted

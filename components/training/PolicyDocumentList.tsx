@@ -99,17 +99,18 @@ export function PolicyDocumentList({ documents, isBoard = false }: PolicyDocumen
         policyDocuments.map((document) => (
           <div
             key={document.file_id}
-            className="flex items-center gap-4 border-b border-sand px-5 py-4 last:border-b-0"
+            className="flex flex-col gap-3 border-b border-sand px-5 py-4 last:border-b-0 lg:flex-row lg:items-center lg:gap-4"
           >
             <a
               href={document.drive_url}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-w-0 flex-1 truncate font-semibold text-espresso underline-offset-4 hover:underline"
+              className="min-w-0 break-words font-semibold text-espresso underline-offset-4 hover:underline lg:flex-1 lg:truncate"
             >
               {document.file_name}
             </a>
 
+            <div className="flex shrink-0 flex-wrap items-center gap-3">
             {document.acknowledged ? (
               <Badge label="Reviewed ✓" variant="success" />
             ) : (
@@ -126,6 +127,7 @@ export function PolicyDocumentList({ documents, isBoard = false }: PolicyDocumen
                 </Button>
               </>
             )}
+            </div>
           </div>
         ))
       ) : (

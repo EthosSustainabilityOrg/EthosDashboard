@@ -103,23 +103,28 @@ export function TaskListView({ tasks, groupBy, orderBy }: TaskListViewProps) {
             {groupTasksForLabel.map((task) => (
               <div
                 key={task.task_id}
-                className={`flex items-center gap-3 border-b border-sand px-4 py-3 last:border-b-0 ${
+                className={`flex items-start gap-3 border-b border-sand px-4 py-3 last:border-b-0 sm:items-center ${
                   task.status === 'Complete' ? 'opacity-50' : ''
                 }`}
               >
                 <VisualCheckbox checked={task.status === 'Complete'} />
-                <p className="min-w-0 flex-1 text-sm font-semibold text-espresso">
-                  {task.title}
-                </p>
-                <Tag label={task.project_name} color="sand" />
-                <Badge label={task.status} variant={statusVariant(task.status)} />
-                <span
-                  className={`w-24 text-right text-sm ${
-                    isOverdue(task.due_date) ? 'text-red-500' : 'text-warm-gray'
-                  }`}
-                >
-                  {formatDate(task.due_date)}
-                </span>
+                {/* Below sm the title gets its own line; the details wrap beneath it. */}
+                <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+                  <p className="min-w-0 break-words text-sm font-semibold text-espresso sm:flex-1">
+                    {task.title}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-3">
+                    <Tag label={task.project_name} color="sand" />
+                    <Badge label={task.status} variant={statusVariant(task.status)} />
+                    <span
+                      className={`text-sm sm:w-24 sm:text-right ${
+                        isOverdue(task.due_date) ? 'text-red-500' : 'text-warm-gray'
+                      }`}
+                    >
+                      {formatDate(task.due_date)}
+                    </span>
+                  </div>
+                </div>
               </div>
             ))}
           </div>

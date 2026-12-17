@@ -30,9 +30,9 @@ export function FileCard({ file }: FileCardProps) {
       href={file.drive_url}
       target="_blank"
       rel="noopener noreferrer"
-      className="block rounded-xl border border-sand bg-cream p-4 transition hover:shadow-md"
+      className="block min-w-0 rounded-xl border border-sand bg-cream p-4 transition hover:shadow-md"
     >
-      <div className="mb-4 flex items-center justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <Badge label={file.file_type} variant="neutral" />
         <Tag label={categoryLabel} color={file.category === 'Universal' ? 'peach' : 'sand'} />
       </div>

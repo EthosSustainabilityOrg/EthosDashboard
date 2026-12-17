@@ -108,14 +108,16 @@ export function ProjectTaskListView({
                 key={task.task_id}
                 type="button"
                 onClick={() => onTaskClick(task)}
-                className={`flex w-full items-center gap-3 border-b border-sand px-4 py-3 text-left transition hover:bg-sand/30 last:border-b-0 ${
+                className={`flex w-full flex-col gap-2 border-b border-sand px-4 py-3 text-left transition hover:bg-sand/30 last:border-b-0 sm:flex-row sm:items-center sm:gap-3 ${
                   task.status === 'Complete' ? 'opacity-50' : ''
                 }`}
               >
-                <p className="min-w-0 flex-1 text-sm font-semibold text-espresso">
+                <p className="min-w-0 break-words text-sm font-semibold text-espresso sm:flex-1">
                   {task.title}
                 </p>
 
+                {/* Below sm these wrap onto a second line under the title. */}
+                <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
                 <div className="flex items-center gap-2">
                   <span className="flex h-6 w-6 items-center justify-center rounded-full bg-peach text-xs font-bold text-espresso">
                     {initials(task.assignee_name)}
@@ -126,12 +128,13 @@ export function ProjectTaskListView({
                 <Badge label={task.status} variant={statusVariant(task.status)} />
 
                 <span
-                  className={`w-24 text-right text-sm ${
+                  className={`text-sm sm:w-24 sm:text-right ${
                     isOverdue(task.due_date) ? 'text-red-500' : 'text-warm-gray'
                   }`}
                 >
                   {formatDate(task.due_date)}
                 </span>
+                </div>
               </button>
             ))}
           </div>
