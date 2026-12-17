@@ -1147,6 +1147,59 @@ In particular:
 
 ---
 
+## 2026-12-17 — Privacy Policy and Terms routes (placeholder content)
+
+Committed locally, **not pushed, not deployed**. This was Next priorities item 4.
+
+### What changed
+
+- `1771230`
+  - `app/(legal)/layout.tsx`: shared layout. Espresso header with the logo linking to
+    `/`, cream body, `max-w-3xl` column, footer nav to both pages. Palette from `@theme`
+    only. **Public by design**: no auth check in the layout, and middleware makes no
+    authorization decisions, so guardians and signed-out visitors can read them.
+  - `app/(legal)/privacy/page.tsx` and `app/(legal)/terms/page.tsx`: page titles only,
+    rendering `components/legal/LegalPlaceholder.tsx`.
+  - `LegalPlaceholder`: a dashed peach box headed "Placeholder: content pending
+    review", saying the text has not been published, will be reviewed by a qualified
+    person, and that nothing on the page should be relied on. **No policy text was
+    written**, on purpose. The component's comment says not to replace it with drafted
+    text without qualified review.
+  - Links: login page (below "New to Ethos?") and the "Parental consent" step of
+    `OnboardingChecklist.tsx` ("How we handle your guardian's details: Privacy Policy ·
+    Terms of Service"), via a new optional `detail` field on checklist steps.
+  - Wording choices made here, easy to change: the second page is titled "Terms of
+    Service"; the links are plain links. No "by signing in you agree" line was added,
+    because that sentence is itself a legal statement.
+
+### What was verified
+
+- `tsc --noEmit` clean before the commit; `eslint` clean on every touched file.
+- **Rendered in headless Chrome** (local Chrome driven over the DevTools protocol, dev
+  server against this checkout), measuring `scrollWidth` and listing every element whose
+  right edge passes the viewport:
+  - `/privacy` and `/terms` at 375px: scrollWidth 375, no overflowing elements. `/privacy`
+    at 1280px: 1280, none. Screenshot checked by eye: header, title, placeholder box,
+    footer links all legible.
+  - `/login` at 375px: links render. (The page itself overflows; see below.)
+  - The checklist was rendered at 375px through a temporary route with a fixture
+    onboarding row (waiver signed, consent sent), since `/pending` needs a signed-in
+    applicant. The route was deleted before the commit. The links sit under step 5 and
+    fit, beside the Send reminder button.
+
+### What is still open
+
+- **The policy text itself.** Needs a qualified human. COPPA-adjacent: members are 14 to
+  17, and the platform holds names, emails, guardian emails and signed consent documents.
+- The application form's guardian section (`ApplicationForm.tsx`, where guardian
+  details are actually entered) has no link to the Privacy Policy. Not asked for here;
+  probably worth one.
+- The login page does not fit a phone: `app/(auth)/layout.tsx` is a fixed
+  `grid-cols-[2fr_3fr]` with no breakpoint, so at 375px the form column is 202px and the
+  page scrolls sideways to 404px. Pre-existing; picked up in the responsive pass.
+
+---
+
 ## Known remaining issues
 
 - ✅ Project delete implemented 2026-10-04, conditional, and specified at `13_api_spec_part1.md:419` — see "Needs Decision"
@@ -1171,7 +1224,7 @@ In particular:
    - OpenSign fix started 2026-10-12, no code changed. Confirmed against docs.opensignlabs.com: base URL `https://app.opensignlabs.com/api/v1.2`, `x-api-token` header, `POST /createdocument/:template_id`, webhook header `x-webhook-signature` (HMAC-SHA256 hex), events `created`/`viewed`/`signed`/`completed`/`declined`, payload carries `objectId`. **Not confirmed:** the createdocument request body (signer/role fields) and its response field names; the public docs page leaves both blank. Get them from the Debug UI or a sandbox call before writing the client
 2. Resend setup: account, verify `ethossustainability.org` in Resend through DNS (see Needs Decision), then `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` in Vercel; there is no fallback sender. The client in `lib/resend.ts` is already correct against the real API, and as of 2026-12-16 every notification path except the two noted exceptions is routed through `lib/notifications.ts`, so this is setup only. After setting the key, check for `Email` rows with `status = 'Sent'` in `notifications`
 3. ✅ OpenSign code corrections and event gate, 2026-12-17 (`bd2f728`). Still owed: one curl against `https://sandbox.opensignlabs.com/api/v1.2/createdocument/{template_id}` once an OpenSign API token exists, to confirm the request body and the response id field; then fix `lib/opensign.ts` and the two send routes' extractors to match. See the 2026-12-17 OpenSign section
-4. Privacy Policy and Terms pages. `find app -iname "*privacy*" -o -iname "*terms*"` returns nothing, on a platform collecting guardian emails and signed consent documents from minors. Routes and layout can be built; the text needs qualified review
+4. ✅ Privacy Policy and Terms routes, 2026-12-17 (`1771230`), placeholder content only. **The text still needs a qualified human**; see the 2026-12-17 legal section
 5. Responsive pass on the remaining pages. The sidebar is fixed; the components are in better shape than first assumed (28 responsive `grid-cols` against 2 unprefixed), so this is smaller than it looked
    - Static scan 2026-10-17 found nothing that needs changing. The 2 unprefixed grids are the step labels in `ApplicationForm.tsx` (2 or 4 short labels, fit at 375px). The only wide element, the `min-w-[760px]` table in `ChapterMetricsTable.tsx`, already sits in `overflow-x-auto`. One soft issue: the "Application level" tooltip in `ApplicationSettingsStep.tsx` opens on hover only. A static scan cannot catch flex rows that overflow, so the pass is not done until the signed-in pages are viewed at 375px, which needs someone signed in per role
 6. Runtime verification as Member and Lead. Everything so far is Board-only plus typecheck, and all three recurring bug classes in this repo are invisible to the compiler
