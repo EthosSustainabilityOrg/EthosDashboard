@@ -2,6 +2,7 @@
 
 import type * as React from 'react';
 import { useState } from 'react';
+import Link from 'next/link';
 import { createBrowserClient } from '@supabase/ssr';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -80,6 +81,15 @@ export default function LoginPage() {
         <p className="text-center text-xs leading-5 text-warm-gray">
           New to Ethos? Just sign in — you&apos;ll be guided from there.
         </p>
+
+        <nav aria-label="Legal" className="flex justify-center gap-4 text-xs text-brown-mid">
+          <Link href="/privacy" className="underline underline-offset-4 hover:text-espresso">
+            Privacy Policy
+          </Link>
+          <Link href="/terms" className="underline underline-offset-4 hover:text-espresso">
+            Terms of Service
+          </Link>
+        </nav>
       </div>
     </div>
   );

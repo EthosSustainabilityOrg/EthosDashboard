@@ -25,6 +25,7 @@ type ChecklistStep = {
   label: string;
   status: StepState;
   action?: React.ReactNode;
+  detail?: React.ReactNode;
 };
 
 function ClockIcon() {
@@ -133,6 +134,18 @@ export function OnboardingChecklist({ onboarding }: OnboardingChecklistProps) {
     {
       label: 'Parental consent',
       status: parentalConsentDone ? 'done' : waiverDone ? 'active' : 'locked',
+      detail: (
+        <>
+          How we handle your guardian&apos;s details:{' '}
+          <Link className="underline underline-offset-2 hover:text-espresso" href="/privacy">
+            Privacy Policy
+          </Link>
+          {' · '}
+          <Link className="underline underline-offset-2 hover:text-espresso" href="/terms">
+            Terms of Service
+          </Link>
+        </>
+      ),
       action:
         onboarding.parental_consent_status === 'Sent' && !parentalConsentDone ? (
           <Button
@@ -176,6 +189,9 @@ export function OnboardingChecklist({ onboarding }: OnboardingChecklistProps) {
               <p className="font-semibold text-espresso">
                 {index + 1}. {step.label}
               </p>
+              {step.detail ? (
+                <p className="mt-1 text-xs text-brown-mid">{step.detail}</p>
+              ) : null}
             </div>
             {step.status === 'done' ? (
               <span className="text-sm font-semibold text-green-600">Done</span>
