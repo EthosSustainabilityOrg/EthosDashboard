@@ -45,15 +45,22 @@ type ExistingAnnouncement = {
 };
 
 /**
- * Whether a synced message should notify members. Only a top-level post does: a plain
- * user message, or one from a bot or workflow. Thread replies ("thanks!") and system
- * notices such as channel_join are still synced as before, but must not page every
- * member. Edits and deletes carry no top-level text and are never synced at all.
+ * Message subtypes that are an announcement: a plain user post (no subtype), a post
+ * from a bot or workflow, and a post with an attached file or image. Every other
+ * subtype is a channel notice (channel_join, channel_leave, channel_topic,
+ * pinned_item and so on), an edit or a delete, and is not an announcement.
+ */
+const ANNOUNCEMENT_SUBTYPES: ReadonlySet<string | undefined> = new Set([undefined, 'bot_message', 'file_share']);
+
+/**
+ * Whether a message in #announcements is an announcement: a top-level post, not a
+ * thread reply ("thanks!") or a channel notice. Anything else is neither stored nor
+ * notified (decision 2026-12-16). A reply also sent to the channel
+ * (thread_broadcast) is still a reply and is skipped.
  */
 function isTopLevelPost(event: SlackMessageEvent): boolean {
   const isReply = event.thread_ts !== undefined && event.thread_ts !== event.ts;
-  const isPost = event.subtype === undefined || event.subtype === 'bot_message';
-  return isPost && !isReply;
+  return ANNOUNCEMENT_SUBTYPES.has(event.subtype) && !isReply;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -134,7 +141,7 @@ export async function POST(req: NextRequest): Promise<NextResponse<SlackAnnounce
 
   const event = payload.event;
 
-  if (event.type !== 'message') {
+  if (event.type !== 'message' || !isTopLevelPost(event)) {
     return NextResponse.json({ received: true });
   }
 
@@ -182,7 +189,7 @@ export async function POST(req: NextRequest): Promise<NextResponse<SlackAnnounce
     .maybeSingle<ExistingAnnouncement>();
 
   // Runs after the response, so Slack gets its 200 within its 3-second window.
-  if (inserted && isTopLevelPost(event)) {
+  if (inserted) {
     notifyAnnouncement({ announcementId: inserted.announcement_id, content });
   }
 
