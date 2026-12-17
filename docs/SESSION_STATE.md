@@ -1058,6 +1058,95 @@ replies and notices stored before `26ecf3a`, previewed first, not run.
 
 ---
 
+## 2026-12-17 — OpenSign corrections and event gate
+
+Committed locally, **not pushed, not deployed**. This was Next priorities item 3.
+
+### What changed
+
+- `bd2f728` **`lib/opensign.ts` and `app/api/webhooks/opensign/route.ts`**, one commit,
+  because the event gate had to land with the header and id fixes.
+  - Client: `POST https://app.opensignlabs.com/api/v1.2/createdocument/{template_id}`
+    with `x-api-token`. Was `api.opensignlabs.com/v1/documents/send` with
+    `Authorization: Bearer`.
+  - **Request body unchanged and marked TODO** in the code. The signer field names
+    could not be confirmed from OpenSign's docs, so the old `{ template_id, signers: [{
+    email, name }] }` shape is still sent. Needs one curl against
+    `https://sandbox.opensignlabs.com/api/v1.2/createdocument/{template_id}` once an API
+    token exists, and then the body and the response id field fixed to match.
+  - Webhook reads `x-webhook-signature` (was `x-opensign-signature`). HMAC scheme
+    unchanged.
+  - Both id extractors in the webhook check `objectId` first, then the old keys.
+  - **Event gate.** `payload.event` is read (trimmed, lowercased) before any lookup or
+    write. `signed` and `completed` are signature events. `created`, `viewed`, a missing
+    event and any unknown event return `{received: true}` and write nothing. `declined`
+    sets `waiver_status` or `parental_consent_status` to `Not Started`; it never sets
+    Signed, and leaves `completed_at`, the signed-at time and the doc id alone.
+  - **Signed is written at most once.** OpenSign sends both `signed` and `completed`
+    for one document. Each Signed update now matches only a row not already Signed and
+    selects the row back; the follow-up work (auto-sending consent after the waiver,
+    unlock, reviewer notice) runs only when a row came back. Without this, the pair
+    would have sent the guardian two consent documents (the second overwriting
+    `parental_consent_doc_id`, so signing the first would match nothing) and notified
+    reviewers twice. This was not in the task list; it came out of the gate.
+  - Ready-for-review notice: `notify()` instead of a direct `notifications` insert.
+    Each Lead with a pending application from the volunteer gets one per project, as
+    before. **The Board is now added**, per decision 5 of 2026-12-16 and `06:20`, one
+    notice each naming the projects, skipped for a Board member who already got a Lead
+    notice. Event type `Onboarding Step`.
+
+### What was verified
+
+- `node node_modules/typescript/lib/tsc.js --noEmit`: clean before the commit.
+- `eslint` on both files: 0 errors. One warning, the existing unused `catch (e)` in
+  `verifyOpenSignWebhook`, not touched.
+- `git diff --stat` matched `--ignore-cr-at-eol`: no line-ending churn.
+- CLAUDE.md auth grep over `app`, `lib`, `components`: zero hits.
+- Grep: the webhook no longer inserts into `notifications`. The only direct insert left
+  outside `lib/notifications.ts` is `resend-parental-consent` (deliberate, see
+  2026-12-16).
+- **The real route handler, transpiled from source, driven with a stubbed database and
+  stubbed OpenSign/notify: 26 checks, all passing.** `created`, `viewed`, `VIEWED`, no
+  event and an unknown event each return 200 and write nothing (no status change, no
+  `completed_at`, no unlock, no notice). The old header and a bad signature return 400
+  with no writes. `signed`, `completed` and `Completed` on the consent doc set Signed and
+  `completed_at`, unlock once, and notify the Lead once and the other Board member once.
+  `signed` then `completed` notifies and unlocks once. `declined` on consent sets Not
+  Started and leaves `completed_at`; on the waiver it sets Not Started and sends no
+  consent. Waiver `signed` + `completed` sends consent exactly once. Consent signed with
+  orientation unfinished sets Signed without `completed_at` or a notice. `data.objectId`
+  is found. An unknown doc id writes nothing. The script lives outside the repo (no test
+  runner), as before.
+
+**Not verified at runtime.** No request has gone to OpenSign or the live database.
+In particular:
+- The race between `signed` and `completed` arriving together. The stub ran them through
+  `Promise.all`, but its update is effectively atomic, so that only shows the logic. The
+  real guarantee is Postgres re-checking `waiver_status <> 'Signed'` after the first
+  UPDATE commits (READ COMMITTED), which is standard behaviour but not observed here.
+- That OpenSign's payload has `event` at the top level with these lowercase values, and
+  `objectId` where the extractor looks. Confirmed from the docs on 2026-10-12, never from
+  a real delivery.
+
+### What is still open
+
+- **The createdocument request body** (TODO above). One sandbox curl with a token.
+- **The send routes' response extractors.** `app/api/onboarding/send-waiver/route.ts`
+  and `send-parental-consent/route.ts` have their own copies of the response extractor,
+  still without `objectId`. They were out of this task's scope and the response shape
+  is unconfirmed. If createdocument returns `objectId`, both routes will return 502 "did
+  not include a document ID" until it is added. Fix together with the body.
+- **Leads and Board still get no email for this notice until migration 030 is applied.**
+  `Onboarding Step` reads `onboarding_step_email`, a 030 column; until then the
+  preference lookup fails with 42703 and the notice is in-app only (fail closed, by
+  design of `lib/notifications.ts`). After 030, email also needs Resend set up.
+- `declined` on a document already Signed would also reset it to Not Started, with
+  `completed_at` left set. OpenSign is not expected to send that, and resetting fails
+  safe, but it is not specifically guarded.
+- OpenSign templates still do not exist, so none of this flow can run end to end yet.
+
+---
+
 ## Known remaining issues
 
 - ✅ Project delete implemented 2026-10-04, conditional, and specified at `13_api_spec_part1.md:419` — see "Needs Decision"
@@ -1069,7 +1158,7 @@ replies and notices stored before `26ecf3a`, previewed first, not run.
 - Notification delivery wired 2026-12-16 (`cdcf3b0`, `e00fc20`, `3859dd2`, local, not pushed). Nothing is actually sent until `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` are set and Slack OAuth populates `slack_user_id`. Exceptions: the OpenSign webhook and resend-parental-consent (see the 2026-12-16 section). Not runtime-tested
 - Notification opt-outs, announcement card and announcement fan-out 2026-12-16 (`cb4dcb3` to `6159621`, local, not pushed). Migration 030 is approved but not applied; until it is, General, Onboarding Step and Announcement are in-app only. Not runtime-tested
 - ✅ Announcements sync skips thread replies and channel notices, 2026-12-16 (`26ecf3a`). Rows synced before that are untouched
-- OpenSign webhook header name unverified against real OpenSign docs
+- ✅ OpenSign header, endpoint, auth, `objectId` and event gate fixed 2026-12-17 (`bd2f728`). The createdocument request body is still unconfirmed (TODO in `lib/opensign.ts`)
 - `@dnd-kit` not installed (kanban drag deferred)
 - `types/supabase-ssr.d.ts` shim still present (real package installed on Vercel, shim only affects local dev)
 - The API auth consolidation is unverified at runtime — typecheck and inspection only. A Board/Lead/Member click-through of the live deployment is owed
@@ -1081,7 +1170,7 @@ replies and notices stored before `26ecf3a`, previewed first, not run.
 1. Chapter model decisions. **Decided 2026-10-12:** Board approves every role request (open decision 2). **Decided 2026-10-18:** open decision 4. Every chapter may fundraise for its own budget, report-only and shown on the dashboard; HQ money needs Board approval via a fund request; events always need HQ approval. So `Standalone` is a label with no behavioural branch. Adds an undesigned per-chapter budget ledger to Phase 3. **Decided 2026-10-29:** all remaining open decisions (1, 3, 5, 6, 7): activities get their own table; the 3-project cap stays on projects only; terms expire automatically; Chapter Head is its own seat above President (may be the same person), and acts when the President seat is empty, then the VP; no dues for any member; the President verifies membership. The plan's officer model was reworked to match (Chapter Head seat replaces the `is_chapter_lead` flag; `ended_at` added). **Decided 2026-11-03:** officer terms end on the first June 30 after approval, org-wide, "for now". No chapter-model decisions remain open. Phase 1 can start
    - OpenSign fix started 2026-10-12, no code changed. Confirmed against docs.opensignlabs.com: base URL `https://app.opensignlabs.com/api/v1.2`, `x-api-token` header, `POST /createdocument/:template_id`, webhook header `x-webhook-signature` (HMAC-SHA256 hex), events `created`/`viewed`/`signed`/`completed`/`declined`, payload carries `objectId`. **Not confirmed:** the createdocument request body (signer/role fields) and its response field names; the public docs page leaves both blank. Get them from the Debug UI or a sandbox call before writing the client
 2. Resend setup: account, verify `ethossustainability.org` in Resend through DNS (see Needs Decision), then `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` in Vercel; there is no fallback sender. The client in `lib/resend.ts` is already correct against the real API, and as of 2026-12-16 every notification path except the two noted exceptions is routed through `lib/notifications.ts`, so this is setup only. After setting the key, check for `Email` rows with `status = 'Sent'` in `notifications`
-3. OpenSign code corrections, all confirmed against the real docs: `lib/opensign.ts` uses the wrong base URL and `Authorization: Bearer` instead of `x-api-token`; the webhook route reads `x-opensign-signature` instead of `x-webhook-signature`; both document-id extractors omit `objectId`. **And the webhook never reads `payload.event`**, so once the header and id fixes land, a guardian merely *viewing* the consent email fires `viewed`, matches `parental_consent_doc_id`, and sets `parental_consent_status = 'Signed'` plus `completed_at`. A minor's onboarding would unlock because their parent opened an email. The event gate must land in the same commit as the extractor fix
+3. ✅ OpenSign code corrections and event gate, 2026-12-17 (`bd2f728`). Still owed: one curl against `https://sandbox.opensignlabs.com/api/v1.2/createdocument/{template_id}` once an OpenSign API token exists, to confirm the request body and the response id field; then fix `lib/opensign.ts` and the two send routes' extractors to match. See the 2026-12-17 OpenSign section
 4. Privacy Policy and Terms pages. `find app -iname "*privacy*" -o -iname "*terms*"` returns nothing, on a platform collecting guardian emails and signed consent documents from minors. Routes and layout can be built; the text needs qualified review
 5. Responsive pass on the remaining pages. The sidebar is fixed; the components are in better shape than first assumed (28 responsive `grid-cols` against 2 unprefixed), so this is smaller than it looked
    - Static scan 2026-10-17 found nothing that needs changing. The 2 unprefixed grids are the step labels in `ApplicationForm.tsx` (2 or 4 short labels, fit at 375px). The only wide element, the `min-w-[760px]` table in `ChapterMetricsTable.tsx`, already sits in `overflow-x-auto`. One soft issue: the "Application level" tooltip in `ApplicationSettingsStep.tsx` opens on hover only. A static scan cannot catch flex rows that overflow, so the pass is not done until the signed-in pages are viewed at 375px, which needs someone signed in per role
