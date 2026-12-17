@@ -38,3 +38,7 @@ UPDATE public.notification_preferences
 -- No RLS change: the existing select/update policies on this table cover new columns.
 -- The "email and Slack cannot both be false" rule noted in 020 was dropped on
 -- 2026-12-16; it was API-only and no constraint exists to remove.
+
+-- The app reads these columns through PostgREST, which caches the schema. Supabase
+-- usually reloads it after DDL; this makes sure, so the new columns are visible at once.
+NOTIFY pgrst, 'reload schema';
