@@ -842,6 +842,15 @@ through PostgREST. Apply it in the Supabase SQL editor, as with 029. Until then 
 blocks the General and Onboarding Step opt-outs, the announcement card, and every
 announcement email and DM.
 
+**Third round, 2026-12-16: the code is ready and Gautham is running it himself.** Paste
+`supabase/migrations/030_notification_preference_opt_outs.sql` whole. It is safe to
+re-run: every `ADD COLUMN` is `IF NOT EXISTS`, and the reset skips anyone who has
+answered the card. It ends with `NOTIFY pgrst, 'reload schema'` so the app sees the new
+columns immediately. Afterwards: remove the `?` on the five new fields in
+`types/notification-preferences.ts`, and check with
+`SELECT general_email, announcement_email, announcement_email_prompted_at FROM notification_preferences LIMIT 5;`
+(expect true, false, null).
+
 **Superseded status:** open.
 
 `030_notification_preference_opt_outs.sql` adds five fields to `notification_preferences`,
@@ -860,15 +869,16 @@ which `03_data_model.md` declares final. Applying it needs:
 **Flagged:** 2026-12-16. **Domain decided 2026-12-16: `ethossustainability.org`**, set
 through `RESEND_FROM_ADDRESS`. **Still open, for whoever manages that domain's DNS:**
 add the DNS records Resend gives for the domain and verify it in Resend. Until it is
-verified, Resend rejects every send. Also open: the exact address (see Questions).
-Nothing in code names the domain; it lives only in the env var.
+verified, Resend rejects every send. **Address decided 2026-12-16:**
+`Ethos Sustainability <notifications@ethossustainability.org>` as the value of `RESEND_FROM_ADDRESS`. Nothing in code names it; it
+lives only in the env var.
 
 **Superseded status:** open. **Blocks** all email.
 
 Resend sends only from a domain verified in the account through DNS records, so this
 needs a domain Ethos owns and controls DNS for. `ethosdashboard.vercel.app` cannot be
-used. Once chosen: verify it in Resend, then set `RESEND_FROM_ADDRESS` (for example
-`Ethos <notifications@that-domain>`) and `RESEND_API_KEY` in Vercel. There is no fallback
+used. Once chosen: verify it in Resend, then set `RESEND_FROM_ADDRESS` (now decided:
+`Ethos Sustainability <notifications@ethossustainability.org>`) and `RESEND_API_KEY` in Vercel. There is no fallback
 sender in code; until the var is set every email is a `Failed` audit row.
 
 ## 2026-12-16 — Notification decisions, second round
@@ -957,15 +967,61 @@ time limit, and the PostgREST 42703 code for a missing selected column.
 - **Migration 030 must be applied by hand** in the Supabase SQL editor. Then remove the
   `?` on the five new fields in `types/notification-preferences.ts`.
 - **`RESEND_FROM_ADDRESS` is not set** (no Vercel access from here), and the domain is
-  not verified in Resend. See Needs Decision and Questions for the exact address.
-- **Pre-existing, not fixed:** the announcements sync stores thread replies and
-  system notices such as `channel_join` as announcements, so they appear on the
-  Announcements page. Notifications now skip them; the sync itself was not changed.
+  not verified in Resend. Value decided in the third round: `Ethos Sustainability <notifications@ethossustainability.org>`.
+- ~~Pre-existing: the announcements sync stores thread replies and channel notices.~~
+  Fixed in `26ecf3a` (third round).
 - Slack DMs go one at a time. Harmless while Slack is not wired; at 500 opted-in members
   that would be slow and could run into Slack rate limits. Revisit when Slack OAuth lands.
 - The Resend default limit is 10 requests/second per team. Batches go one after another,
   so one announcement stays well under it; announcement batches and single sends from
   other routes share it.
+
+## 2026-12-16 — Notification decisions, third round
+
+Gautham's answers to the second round. Committed locally, **not pushed, not deployed**.
+
+Decisions:
+1. Sender: `Ethos Sustainability <notifications@ethossustainability.org>`, as the value of
+   `RESEND_FROM_ADDRESS`. Recorded in docs; there is no `.env.example` in the repo, and
+   one was not created.
+2. Migration 030: Gautham runs it in the Supabase SQL editor himself.
+3. The announcement card is the only prompt. No per-event prompt.
+4. Announcements go to everyone with `onboarding_complete = true`, Board and Leads
+   included, unapproved applicants excluded. Already how `6159621` works; no change.
+5. The announcements sync skips thread replies and channel join notices.
+
+### What changed
+
+- `26ecf3a` **Sync filter** (`app/api/webhooks/slack/announcements/route.ts`). The
+  top-level-post check now runs first, before any read or write, so non-announcements are
+  neither stored nor notified. Allowed: no subtype, `bot_message`, and `file_share`. That
+  last one was a call made here, not in the decision: an announcement posted with an
+  image has subtype `file_share`, and leaving it out would drop real announcements.
+  Everything else (`channel_join`, `channel_leave`, `channel_topic`, `pinned_item`,
+  edits, deletes) and every thread reply, including `thread_broadcast`, is skipped.
+  Rows synced before this are untouched.
+- `809c604` **030 reloads the PostgREST schema cache** at the end (`NOTIFY pgrst`).
+- Docs commit: the sender value in every place docs name it, the stale "domain
+  undecided" comment in `lib/resend.ts`, the 030 entry, and this section.
+
+### What was verified
+
+- `tsc --noEmit` clean before each commit; `eslint` clean on the webhook.
+- The filter, compiled from the route source, driven against nine events: plain post,
+  bot post, post with image, thread parent (all stored), thread reply, reply sent to
+  channel, join, topic change, edit (all skipped). 9/9.
+- Migration 030 re-read in full: idempotent as described above.
+
+**Not verified at runtime:** no Slack event has been sent to the webhook, and 030 has
+not run.
+
+### What is still open
+
+- Gautham applies 030, then the `?` removal in the types file.
+- `RESEND_FROM_ADDRESS` set in Vercel, and `ethossustainability.org` verified in Resend
+  through DNS by whoever manages it.
+- Any join notices or thread replies already stored stay on the Announcements page (see
+  Questions).
 
 ---
 
@@ -979,7 +1035,7 @@ time limit, and the PostgREST 42703 code for a missing selected column.
 - **Timezone bug, pre-existing, not fixed (issue to open).** Shift times are stored as timezone-less wall-clock strings (`TIMESTAMP`, sent raw from `datetime-local`), but the shift PATCH and DELETE routes compare them to UTC `now`. For a Lead behind UTC, a shift starting within their UTC offset (up to 7–8h in the US) is treated as already passed and cannot be edited or removed. A real fix stores `TIMESTAMPTZ` and needs a data migration with a decision about what timezone existing rows were entered in
 - Notification delivery wired 2026-12-16 (`cdcf3b0`, `e00fc20`, `3859dd2`, local, not pushed). Nothing is actually sent until `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` are set and Slack OAuth populates `slack_user_id`. Exceptions: the OpenSign webhook and resend-parental-consent (see the 2026-12-16 section). Not runtime-tested
 - Notification opt-outs, announcement card and announcement fan-out 2026-12-16 (`cb4dcb3` to `6159621`, local, not pushed). Migration 030 is approved but not applied; until it is, General, Onboarding Step and Announcement are in-app only. Not runtime-tested
-- Announcements sync stores thread replies and `channel_join` notices as announcements (pre-existing). Notifications skip them; the sync does not
+- ✅ Announcements sync skips thread replies and channel notices, 2026-12-16 (`26ecf3a`). Rows synced before that are untouched
 - OpenSign webhook header name unverified against real OpenSign docs
 - `@dnd-kit` not installed (kanban drag deferred)
 - `types/supabase-ssr.d.ts` shim still present (real package installed on Vercel, shim only affects local dev)
@@ -1007,24 +1063,17 @@ time limit, and the PostgREST 42703 code for a missing selected column.
 - Set `OPENSIGN_WAIVER_TEMPLATE_ID` env var in Vercel
 - Set `OPENSIGN_CONSENT_TEMPLATE_ID` env var in Vercel
 - When manually creating Board/Lead users in Supabase, always set `onboarding_complete = true`
-- Resend: verify `ethossustainability.org` in Resend through DNS, then set `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` (an address on that domain) in Vercel. There is no fallback sender in code since `cb4dcb3`
-- Apply migration 030 in the Supabase SQL editor (approved 2026-12-16), then remove the `?` on its five fields in `types/notification-preferences.ts`
+- Resend: verify `ethossustainability.org` in Resend through DNS, then set `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` = `Ethos Sustainability <notifications@ethossustainability.org>` in Vercel. There is no fallback sender in code since `cb4dcb3`
+- Apply migration 030 in the Supabase SQL editor (approved 2026-12-16; Gautham is running it): paste `supabase/migrations/030_notification_preference_opt_outs.sql` whole. Then remove the `?` on its five fields in `types/notification-preferences.ts`
 
 ## Questions for Gautham
 
-The first two rounds of notification questions are answered (see the two
-"Notification decisions" sections). From the second round:
+The three rounds of notification questions are answered (see the "Notification
+decisions" sections). From the third round:
 
-1. **Sender address:** which address on `ethossustainability.org`? Suggested:
-   `Ethos Sustainability <notifications@ethossustainability.org>`. It goes in
-   `RESEND_FROM_ADDRESS` in Vercel; nothing in code names it.
-2. **Migration 030:** who will run it in the Supabase SQL editor? It could not be applied
-   from here.
-3. **"Recommend both":** I read "the in-app prompt" as the one-time announcement card,
-   and added a line to the settings page. Did you also want a prompt that recommends
-   email and Slack for every event, not just announcements?
-4. **Who counts as a member for announcements:** everyone with `onboarding_complete =
-   true`, which includes Board and Leads and excludes applicants still on `/pending`.
-   Right?
-5. **Announcements sync:** it stores thread replies and "joined the channel" notices as
-   announcements, so they show on the Announcements page. Fix the sync to skip them too?
+1. **Already-stored noise:** any thread replies or join notices synced before `26ecf3a`
+   are still in `announcements` and on the Announcements page. Want a one-off cleanup?
+   It would be a production delete, so it should be a SQL statement you review and run,
+   not something done from here.
+2. **Posts with images:** I kept `file_share` messages as announcements so a post with an
+   image is not lost. OK?

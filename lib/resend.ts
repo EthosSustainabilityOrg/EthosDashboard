@@ -2,10 +2,10 @@
  * lib/resend.ts
  * Resend email client wrapper.
  *
- * The sender comes from RESEND_FROM_ADDRESS only. There is deliberately no fallback:
- * the sending domain is undecided (see Needs Decision in docs/SESSION_STATE.md), and
- * Resend rejects any sender whose domain is not verified in the account, so a
- * hardcoded default could only ever be wrong.
+ * The sender comes from RESEND_FROM_ADDRESS only, with no fallback in code. The
+ * value is recorded in docs/SESSION_STATE.md (Manual setup). Resend rejects any
+ * sender whose domain is not verified in the account, so a hardcoded default would
+ * fail silently on any environment where the variable was forgotten.
  */
 
 /** True when both the API key and the sender are set. */
