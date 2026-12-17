@@ -6,10 +6,26 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { CONSENT_TEMPLATE_ID, sendDocument, verifyOpenSignWebhook } from '@/lib/opensign';
 import { unlockOnboardingIfApproved } from '@/lib/onboarding';
+import { notify, type NotificationInput } from '@/lib/notifications';
 
 type OpenSignWebhookResponse = {
   received: true;
 };
+
+/**
+ * OpenSign posts every document event to this one URL: created, viewed, signed,
+ * completed and declined. Only signed and completed mean the signer actually signed.
+ *
+ * This gate is a safety property, not a filter for tidiness. Every member is a minor.
+ * Without it, a guardian merely opening the consent email fires `viewed`, which matches
+ * parental_consent_doc_id and would mark consent Signed and set completed_at, unlocking
+ * the minor's onboarding on the strength of an opened email.
+ */
+const SIGNATURE_EVENTS = new Set(['signed', 'completed']);
+const DECLINE_EVENT = 'declined';
+
+/** `objectId` is OpenSign's document id. The others are kept as fallbacks. */
+const DOCUMENT_ID_KEYS = ['objectId', 'id', 'document_id', 'documentId', 'doc_id'] as const;
 
 type OnboardingWebhookRow = {
   onboarding_id: string;
@@ -51,22 +67,30 @@ function getStringField(record: Record<string, unknown>, keys: readonly string[]
   return null;
 }
 
+function extractOpenSignEvent(payload: unknown): string | null {
+  const payloadRecord = asRecord(payload);
+  if (!payloadRecord) return null;
+
+  const event = payloadRecord.event;
+  return typeof event === 'string' ? event.trim().toLowerCase() : null;
+}
+
 function extractOpenSignDocumentIdFromPayload(payload: unknown): string | null {
   const payloadRecord = asRecord(payload);
   if (!payloadRecord) return null;
 
-  const directId = getStringField(payloadRecord, ['id', 'document_id', 'documentId', 'doc_id']);
+  const directId = getStringField(payloadRecord, DOCUMENT_ID_KEYS);
   if (directId) return directId;
 
   const documentRecord = asRecord(payloadRecord.document);
   if (documentRecord) {
-    const documentId = getStringField(documentRecord, ['id', 'document_id', 'documentId', 'doc_id']);
+    const documentId = getStringField(documentRecord, DOCUMENT_ID_KEYS);
     if (documentId) return documentId;
   }
 
   const dataRecord = asRecord(payloadRecord.data);
   if (dataRecord) {
-    return getStringField(dataRecord, ['id', 'document_id', 'documentId', 'doc_id']);
+    return getStringField(dataRecord, DOCUMENT_ID_KEYS);
   }
 
   return null;
@@ -76,14 +100,16 @@ function extractOpenSignDocumentIdFromResponse(response: unknown): string | null
   const responseRecord = asRecord(response);
   if (!responseRecord) return null;
 
-  // NOTE: OpenSign document ID field name must be verified against real OpenSign docs.
-  const directId = getStringField(responseRecord, ['id', 'document_id', 'documentId', 'doc_id']);
+  // NOTE: the createdocument response shape is unconfirmed (see the TODO in
+  // lib/opensign.ts). objectId is OpenSign's document id in webhook payloads and is
+  // assumed to be the same here.
+  const directId = getStringField(responseRecord, DOCUMENT_ID_KEYS);
   if (directId) return directId;
 
   const dataRecord = asRecord(responseRecord.data);
   if (!dataRecord) return null;
 
-  return getStringField(dataRecord, ['id', 'document_id', 'documentId', 'doc_id']);
+  return getStringField(dataRecord, DOCUMENT_ID_KEYS);
 }
 
 async function findOnboardingByDocumentId(documentId: string): Promise<OnboardingWebhookRow | null> {
@@ -158,7 +184,13 @@ async function sendParentalConsent(onboarding: OnboardingWebhookRow): Promise<vo
     .eq('onboarding_id', onboarding.onboarding_id);
 }
 
-async function notifyProjectLeadsReadyForReview(userId: string, sentAt: string): Promise<void> {
+/**
+ * Tell each Lead with a pending application from this volunteer, and the Board, that
+ * the volunteer is ready for review (docs/06_notifications_and_edge_cases.md:20, and
+ * decision 5 of 2026-12-16). Goes through the delivery layer, so email and Slack follow
+ * each recipient's Onboarding Step settings. Delivery runs after the response is sent.
+ */
+async function notifyReadyForReview(userId: string): Promise<void> {
   const { data: applications } = await supabaseAdmin
     .from('applications')
     .select(`
@@ -172,50 +204,50 @@ async function notifyProjectLeadsReadyForReview(userId: string, sentAt: string):
     .eq('status', 'Pending')
     .returns<PendingApplicationWithProject[]>();
 
-  if (!applications) return;
+  const notifications: NotificationInput[] = [];
+  const leadIds = new Set<string>();
+  const projectNames: string[] = [];
 
-  const notifications = applications
-    .filter((application) => application.projects)
-    .map((application) => ({
-      user_id: application.projects?.created_by,
-      sent_to_email: null,
-      sent_to_slack_user_id: null,
-      channel: 'InApp',
-      event_type: 'Onboarding Step',
-      subject: null,
-      body: `A volunteer completed onboarding and is ready for review for ${application.projects?.name}.`,
-      sent_at: sentAt,
-      status: 'Sent',
-    }))
-    .filter((notification): notification is {
-      user_id: string;
-      sent_to_email: null;
-      sent_to_slack_user_id: null;
-      channel: 'InApp';
-      event_type: 'Onboarding Step';
-      subject: null;
-      body: string;
-      sent_at: string;
-      status: 'Sent';
-    } => typeof notification.user_id === 'string');
+  for (const application of applications ?? []) {
+    const project = application.projects;
+    if (!project) continue;
+    projectNames.push(project.name);
+    if (typeof project.created_by !== 'string') continue;
+    leadIds.add(project.created_by);
+    notifications.push({
+      userId: project.created_by,
+      eventType: 'Onboarding Step',
+      subject: 'Volunteer ready for review',
+      body: `A volunteer completed onboarding and is ready for review for ${project.name}.`,
+    });
+  }
 
-  if (notifications.length === 0) return;
+  const { data: boardMembers } = await supabaseAdmin
+    .from('users')
+    .select('user_id')
+    .eq('org_role_id', 3);
 
-  await supabaseAdmin
-    .from('notifications')
-    .insert(notifications);
+  const projectsLine = projectNames.length > 0 ? ` Pending applications: ${projectNames.join(', ')}.` : '';
+  for (const board of boardMembers ?? []) {
+    // A Board member who leads one of these projects already has the per-project notice.
+    if (leadIds.has(board.user_id)) continue;
+    notifications.push({
+      userId: board.user_id,
+      eventType: 'Onboarding Step',
+      subject: 'Volunteer ready for review',
+      body: `A volunteer completed onboarding and is ready for review.${projectsLine}`,
+    });
+  }
+
+  notify(notifications);
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse<OpenSignWebhookResponse>> {
   const rawBody = await req.text();
 
-  /**
-   * SECURITY NOTE:
-   * The OpenSign webhook signature header name and HMAC scheme are not yet verified
-   * against real OpenSign API documentation. This route currently assumes
-   * `x-opensign-signature`; confirm the exact header and scheme before production.
-   */
-  const signature = req.headers.get('x-opensign-signature');
+  // Header and scheme confirmed against docs.opensignlabs.com: HMAC-SHA256 over the
+  // raw body, hex, in x-webhook-signature.
+  const signature = req.headers.get('x-webhook-signature');
 
   if (!signature) {
     return new NextResponse(null, { status: 400 }) as NextResponse<OpenSignWebhookResponse>;
@@ -237,6 +269,15 @@ export async function POST(req: NextRequest): Promise<NextResponse<OpenSignWebho
     return NextResponse.json({ received: true });
   }
 
+  // Gate on the event before anything is read or written. created, viewed, and any
+  // event that is missing or unknown are acknowledged and change nothing.
+  const event = extractOpenSignEvent(payload);
+  const isSignature = event !== null && SIGNATURE_EVENTS.has(event);
+  const isDecline = event === DECLINE_EVENT;
+  if (!isSignature && !isDecline) {
+    return NextResponse.json({ received: true });
+  }
+
   const documentId = extractOpenSignDocumentIdFromPayload(payload);
 
   if (!documentId) {
@@ -248,16 +289,47 @@ export async function POST(req: NextRequest): Promise<NextResponse<OpenSignWebho
     return NextResponse.json({ received: true });
   }
 
+  const isWaiver = onboarding.waiver_doc_id === documentId;
+  const isConsent = onboarding.parental_consent_doc_id === documentId;
+
+  if (isDecline) {
+    // Never Signed. Back to Not Started so the member can send it again; completed_at
+    // and the doc id are left as they are (the send routes overwrite the doc id).
+    if (isWaiver) {
+      await supabaseAdmin
+        .from('onboarding')
+        .update({ waiver_status: 'Not Started' })
+        .eq('onboarding_id', onboarding.onboarding_id);
+    } else if (isConsent) {
+      await supabaseAdmin
+        .from('onboarding')
+        .update({ parental_consent_status: 'Not Started' })
+        .eq('onboarding_id', onboarding.onboarding_id);
+    }
+
+    return NextResponse.json({ received: true });
+  }
+
   const now = new Date().toISOString();
 
-  if (onboarding.waiver_doc_id === documentId) {
-    await supabaseAdmin
+  // OpenSign sends both `signed` and `completed` for the same document, usually close
+  // together. Each update below only matches a row not already Signed, so exactly one
+  // of the two does the follow-up work (sending consent, notifying reviewers) and the
+  // other is a no-op, even when they race.
+  if (isWaiver) {
+    const { data: waiverUpdated } = await supabaseAdmin
       .from('onboarding')
       .update({
         waiver_status: 'Signed',
         waiver_signed_at: now,
       })
-      .eq('onboarding_id', onboarding.onboarding_id);
+      .eq('onboarding_id', onboarding.onboarding_id)
+      .neq('waiver_status', 'Signed')
+      .select('onboarding_id');
+
+    if (!waiverUpdated || waiverUpdated.length === 0) {
+      return NextResponse.json({ received: true });
+    }
 
     await sendParentalConsent({
       ...onboarding,
@@ -273,25 +345,31 @@ export async function POST(req: NextRequest): Promise<NextResponse<OpenSignWebho
     return NextResponse.json({ received: true });
   }
 
-  if (onboarding.parental_consent_doc_id === documentId) {
+  if (isConsent) {
     // TODO: re-enable Slack gate when Slack OAuth is wired
     const preReviewComplete =
       // onboarding.slack_connected &&
       onboarding.orientation_completed_at !== null &&
       onboarding.waiver_status === 'Signed';
 
-    await supabaseAdmin
+    const { data: consentUpdated } = await supabaseAdmin
       .from('onboarding')
       .update({
         parental_consent_status: 'Signed',
         parental_consent_signed_at: now,
         completed_at: preReviewComplete ? now : onboarding.completed_at,
       })
-      .eq('onboarding_id', onboarding.onboarding_id);
+      .eq('onboarding_id', onboarding.onboarding_id)
+      .neq('parental_consent_status', 'Signed')
+      .select('onboarding_id');
+
+    if (!consentUpdated || consentUpdated.length === 0) {
+      return NextResponse.json({ received: true });
+    }
 
     if (preReviewComplete) {
       await unlockOnboardingIfApproved(onboarding.user_id, 'OpenSign');
-      await notifyProjectLeadsReadyForReview(onboarding.user_id, now);
+      await notifyReadyForReview(onboarding.user_id);
     }
 
     return NextResponse.json({ received: true });
