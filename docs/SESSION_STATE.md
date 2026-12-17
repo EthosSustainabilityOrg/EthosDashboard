@@ -715,9 +715,9 @@ cannot be built without decisions this task may not make:
 ### Needs Decision: announcement notifications
 **Flagged:** 2026-12-16. **Resolved 2026-12-16: in-app only by default, plus a one-time
 prompt asking whether to email.** The preference side is built (see "Notification
-decisions applied" below). **The fan-out itself is still not built**: nothing creates
-an Announcement notification yet. With email off by default it is mostly in-app rows,
-one bulk insert of about 500, plus email for those who opted in.
+decisions applied" below). **Fan-out built in `6159621`** (see "Second round" below):
+in-app rows for every member in bulk, Resend batch email and Slack DMs only to members
+who opted in.
 
 **Superseded status:** open.
 
@@ -834,8 +834,15 @@ OpenSign webhook: untouched, per decision 5.
 - Durable retry, sender domain, and the OpenSign notice: deliberately later.
 
 ### Needs Decision: apply migration 030
-**Flagged:** 2026-12-16. **Status:** open. **Blocks** the General and Onboarding Step
-opt-outs and the announcement prompt.
+**Flagged:** 2026-12-16. **Resolved 2026-12-16: approved**, including the reset of
+existing rows (announcement settings start off until the member answers the card).
+`03_data_model.md` amended in `4386c4d`. **Still not applied**: this machine has no
+Supabase CLI, `psql`, or database credential, and the service role key cannot run DDL
+through PostgREST. Apply it in the Supabase SQL editor, as with 029. Until then it
+blocks the General and Onboarding Step opt-outs, the announcement card, and every
+announcement email and DM.
+
+**Superseded status:** open.
 
 `030_notification_preference_opt_outs.sql` adds five fields to `notification_preferences`,
 which `03_data_model.md` declares final. Applying it needs:
@@ -850,13 +857,115 @@ which `03_data_model.md` declares final. Applying it needs:
 - After applying: remove the `?` on the five fields in `types/notification-preferences.ts`.
 
 ### Needs Decision: sending domain
-**Flagged:** 2026-12-16. **Status:** open. **Blocks** all email.
+**Flagged:** 2026-12-16. **Domain decided 2026-12-16: `ethossustainability.org`**, set
+through `RESEND_FROM_ADDRESS`. **Still open, for whoever manages that domain's DNS:**
+add the DNS records Resend gives for the domain and verify it in Resend. Until it is
+verified, Resend rejects every send. Also open: the exact address (see Questions).
+Nothing in code names the domain; it lives only in the env var.
+
+**Superseded status:** open. **Blocks** all email.
 
 Resend sends only from a domain verified in the account through DNS records, so this
 needs a domain Ethos owns and controls DNS for. `ethosdashboard.vercel.app` cannot be
 used. Once chosen: verify it in Resend, then set `RESEND_FROM_ADDRESS` (for example
 `Ethos <notifications@that-domain>`) and `RESEND_API_KEY` in Vercel. There is no fallback
 sender in code; until the var is set every email is a `Failed` audit row.
+
+## 2026-12-16 — Notification decisions, second round
+
+Gautham's answers to the first round's questions, applied. Committed locally, **not
+pushed, not deployed**. Migration 030 is approved but **still not applied** (no way to
+run DDL from here; see its Needs Decision entry).
+
+Decisions:
+1. Apply 030 and amend `03`. Existing members' announcement settings start off until
+   they answer the card.
+2. Email off with no Slack connected means in-app only. Keep email and Slack as a
+   recommended opt-in: the in-app prompt recommends turning on both.
+3. Drop "email and Slack cannot both be off".
+4. Keep Application Received and Rejected emails on for applicants who are not yet
+   approved. No code change: that is already what happens (no preferences row, column
+   defaults on).
+5. Build the announcement sending step.
+6. Sending domain `ethossustainability.org`, through `RESEND_FROM_ADDRESS`. DNS
+   verification in Resend is a later step for whoever manages it.
+
+### What changed
+
+- `cb36e51` **Both-off rule dropped.** `PATCH /api/notification-preferences/me` no longer
+  validates pairs; its field list is flat. Removed from `03`, `06`, and the API spec
+  (`13_api_spec_part2.md`), whose error list now names the validation errors the route
+  really returns. `06` and `03` also amended for the removed Slack-to-email fallback.
+  `AGENTS.md` line on the rule updated too; that file is gitignored, so that change is
+  local only and not in the commit.
+- `4386c4d` **`03_data_model.md` amended for 030**: the five new fields, announcement
+  defaults now false, create-on-read, and the guardian-only Parental Consent Reminder.
+  Migration header records the approval and how to apply it.
+- `9940872` **Recommend both channels.** The one-time card now offers "Turn on email and
+  Slack (recommended)", "Email only" and "No thanks"; all three write
+  `announcement_email`, so the prompted stamp still lands. The settings page says
+  keeping both on is recommended. Interpretation: "the in-app prompt" is the one-time
+  announcement card, the only prompt there is. See Questions.
+- `893cd67` **Helpers.** `sendEmailBatch` in `lib/resend.ts`: `POST /emails/batch`, up to
+  100 per call, with an `Idempotency-Key` per batch. Checked against Resend's docs on
+  2026-12-16: endpoint, top-level array body with the single-send fields, 100 per call,
+  `Idempotency-Key` header (24h expiry), default rate limit 10 requests/second per team
+  with 429 on excess. Not documented: whether a batch can partly succeed, so any non-2xx
+  fails the whole batch. `slackTextToPlain` in `lib/slack.ts` turns Slack markup into
+  plain text for email and the inbox.
+- `6159621` **Announcement fan-out.** `notifyAnnouncement` in `lib/notifications.ts`,
+  called from `app/api/webhooks/slack/announcements/route.ts` inside `after()`:
+  - Members = `users.onboarding_complete = true` (approved and unlocked, plus Board and
+    Lead accounts). Paged 1000 at a time.
+  - One in-app row each, bulk inserted 500 at a time, always.
+  - Opt-ins read with `announcement_email OR announcement_slack`, selecting
+    `announcement_email_prompted_at` too. **Before 030 that column is missing, the read
+    fails with 42703, and nothing goes out of the app.** This matters: without 030,
+    every existing row still has the old `announcement_email = true` default.
+  - Email: Resend batch of 100, 3 attempts per batch with backoff, Failed audit rows
+    and one Board alert per failed batch. Unconfigured Resend gives Failed rows, no alert.
+  - Slack: one DM at a time to members with `announcement_slack` on and a
+    `slack_user_id`. The content is passed through as Slack mrkdwn. One summary Board
+    alert if any fail.
+  - The webhook now inserts with `.select()` and notifies only when a row came back, so
+    a retried Slack event cannot notify twice (`slack_message_id` is UNIQUE). It notifies
+    only for top-level posts: no subtype or `bot_message`, and not a thread reply.
+
+### What was verified
+
+- `tsc --noEmit` clean before each of the five commits; `eslint` clean on every touched
+  file except one existing warning (`lib/slack.ts:118`, unused catch binding, not mine).
+- `git diff --stat` matched `--ignore-cr-at-eol`: no line-ending churn.
+- CLAUDE.md auth grep: zero hits (re-run below).
+- `slackTextToPlain`: compiled from the source file and driven against 5 inputs (links
+  with and without labels, user/channel/group mentions, `<!channel>`, entities including
+  a double-escaped one), 5/5 pass. One fix came out of it: group mentions lost their
+  label. The drive script was not committed (no test runner).
+- Resend batch API shape checked against the docs, as listed above.
+- Reasoned through the fan-out: 030 unapplied (in-app only, no alert); member with no
+  preferences row (not fetched, so in-app only); email on, no address (skipped); Slack
+  on, no Slack id (skipped, no fallback); Slack retry of the same event (no second
+  notify); thread reply or `channel_join` (synced, not notified).
+
+**Not verified at runtime.** Nothing ran against the database, Resend, or Slack. In
+particular: the batch call itself, Resend's idempotency behaviour, the `.or()` filter
+and `.range()` paging, `after()` finishing a 500-member fan-out inside Vercel's function
+time limit, and the PostgREST 42703 code for a missing selected column.
+
+### What is still open
+
+- **Migration 030 must be applied by hand** in the Supabase SQL editor. Then remove the
+  `?` on the five new fields in `types/notification-preferences.ts`.
+- **`RESEND_FROM_ADDRESS` is not set** (no Vercel access from here), and the domain is
+  not verified in Resend. See Needs Decision and Questions for the exact address.
+- **Pre-existing, not fixed:** the announcements sync stores thread replies and
+  system notices such as `channel_join` as announcements, so they appear on the
+  Announcements page. Notifications now skip them; the sync itself was not changed.
+- Slack DMs go one at a time. Harmless while Slack is not wired; at 500 opted-in members
+  that would be slow and could run into Slack rate limits. Revisit when Slack OAuth lands.
+- The Resend default limit is 10 requests/second per team. Batches go one after another,
+  so one announcement stays well under it; announcement batches and single sends from
+  other routes share it.
 
 ---
 
@@ -869,7 +978,8 @@ sender in code; until the var is set every email is a `Failed` audit row.
 - ✅ Closed projects no longer count as active, 2026-10-29 (decision on issue #2). Both active-application queries, `POST /api/applications` and `PATCH /api/applications/:id/approve`, now filter `projects.closed_at IS NULL` through the existing `!inner` join. Affects the 3-project cap and the HQ rule. Verified by typecheck only; the embedded-filter syntax has not been run against the live database
 - **Timezone bug, pre-existing, not fixed (issue to open).** Shift times are stored as timezone-less wall-clock strings (`TIMESTAMP`, sent raw from `datetime-local`), but the shift PATCH and DELETE routes compare them to UTC `now`. For a Lead behind UTC, a shift starting within their UTC offset (up to 7–8h in the US) is treated as already passed and cannot be edited or removed. A real fix stores `TIMESTAMPTZ` and needs a data migration with a decision about what timezone existing rows were entered in
 - Notification delivery wired 2026-12-16 (`cdcf3b0`, `e00fc20`, `3859dd2`, local, not pushed). Nothing is actually sent until `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` are set and Slack OAuth populates `slack_user_id`. Exceptions: the OpenSign webhook and resend-parental-consent (see the 2026-12-16 section). Not runtime-tested
-- Notification opt-outs and announcement prompt 2026-12-16 (`cb4dcb3` to `03ec1f7`, local, not pushed). Depend on migration 030, which is not applied. Announcement fan-out not built
+- Notification opt-outs, announcement card and announcement fan-out 2026-12-16 (`cb4dcb3` to `6159621`, local, not pushed). Migration 030 is approved but not applied; until it is, General, Onboarding Step and Announcement are in-app only. Not runtime-tested
+- Announcements sync stores thread replies and `channel_join` notices as announcements (pre-existing). Notifications skip them; the sync does not
 - OpenSign webhook header name unverified against real OpenSign docs
 - `@dnd-kit` not installed (kanban drag deferred)
 - `types/supabase-ssr.d.ts` shim still present (real package installed on Vercel, shim only affects local dev)
@@ -881,7 +991,7 @@ sender in code; until the var is set every email is a `Failed` audit row.
 
 1. Chapter model decisions. **Decided 2026-10-12:** Board approves every role request (open decision 2). **Decided 2026-10-18:** open decision 4. Every chapter may fundraise for its own budget, report-only and shown on the dashboard; HQ money needs Board approval via a fund request; events always need HQ approval. So `Standalone` is a label with no behavioural branch. Adds an undesigned per-chapter budget ledger to Phase 3. **Decided 2026-10-29:** all remaining open decisions (1, 3, 5, 6, 7): activities get their own table; the 3-project cap stays on projects only; terms expire automatically; Chapter Head is its own seat above President (may be the same person), and acts when the President seat is empty, then the VP; no dues for any member; the President verifies membership. The plan's officer model was reworked to match (Chapter Head seat replaces the `is_chapter_lead` flag; `ended_at` added). **Decided 2026-11-03:** officer terms end on the first June 30 after approval, org-wide, "for now". No chapter-model decisions remain open. Phase 1 can start
    - OpenSign fix started 2026-10-12, no code changed. Confirmed against docs.opensignlabs.com: base URL `https://app.opensignlabs.com/api/v1.2`, `x-api-token` header, `POST /createdocument/:template_id`, webhook header `x-webhook-signature` (HMAC-SHA256 hex), events `created`/`viewed`/`signed`/`completed`/`declined`, payload carries `objectId`. **Not confirmed:** the createdocument request body (signer/role fields) and its response field names; the public docs page leaves both blank. Get them from the Debug UI or a sandbox call before writing the client
-2. Resend setup: account, verified sending domain (undecided, see Needs Decision), `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` in Vercel; there is no fallback sender. The client in `lib/resend.ts` is already correct against the real API, and as of 2026-12-16 every notification path except the two noted exceptions is routed through `lib/notifications.ts`, so this is setup only. After setting the key, check for `Email` rows with `status = 'Sent'` in `notifications`
+2. Resend setup: account, verify `ethossustainability.org` in Resend through DNS (see Needs Decision), then `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` in Vercel; there is no fallback sender. The client in `lib/resend.ts` is already correct against the real API, and as of 2026-12-16 every notification path except the two noted exceptions is routed through `lib/notifications.ts`, so this is setup only. After setting the key, check for `Email` rows with `status = 'Sent'` in `notifications`
 3. OpenSign code corrections, all confirmed against the real docs: `lib/opensign.ts` uses the wrong base URL and `Authorization: Bearer` instead of `x-api-token`; the webhook route reads `x-opensign-signature` instead of `x-webhook-signature`; both document-id extractors omit `objectId`. **And the webhook never reads `payload.event`**, so once the header and id fixes land, a guardian merely *viewing* the consent email fires `viewed`, matches `parental_consent_doc_id`, and sets `parental_consent_status = 'Signed'` plus `completed_at`. A minor's onboarding would unlock because their parent opened an email. The event gate must land in the same commit as the extractor fix
 4. Privacy Policy and Terms pages. `find app -iname "*privacy*" -o -iname "*terms*"` returns nothing, on a platform collecting guardian emails and signed consent documents from minors. Routes and layout can be built; the text needs qualified review
 5. Responsive pass on the remaining pages. The sidebar is fixed; the components are in better shape than first assumed (28 responsive `grid-cols` against 2 unprefixed), so this is smaller than it looked
@@ -897,26 +1007,24 @@ sender in code; until the var is set every email is a `Failed` audit row.
 - Set `OPENSIGN_WAIVER_TEMPLATE_ID` env var in Vercel
 - Set `OPENSIGN_CONSENT_TEMPLATE_ID` env var in Vercel
 - When manually creating Board/Lead users in Supabase, always set `onboarding_complete = true`
-- Resend: choose and verify a sending domain (Needs Decision), then set `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` in Vercel. There is no fallback sender in code since `cb4dcb3`
-- Apply migration 030 once its Needs Decision is settled
+- Resend: verify `ethossustainability.org` in Resend through DNS, then set `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` (an address on that domain) in Vercel. There is no fallback sender in code since `cb4dcb3`
+- Apply migration 030 in the Supabase SQL editor (approved 2026-12-16), then remove the `?` on its five fields in `types/notification-preferences.ts`
 
 ## Questions for Gautham
 
-The 2026-12-16 delivery questions are answered (see "Notification decisions applied").
-From applying them:
+The first two rounds of notification questions are answered (see the two
+"Notification decisions" sections). From the second round:
 
-1. **Migration 030:** OK to apply, with the `03_data_model.md` amendment? And reset
-   existing members' announcement settings to off, or leave them on until they answer
-   the prompt?
-2. **Slack-to-email fallback removed.** A member with email off and Slack on, but no
-   Slack connected, now gets that event in-app only. Before, they got email despite
-   turning it off. Keep this, or bring the fallback back?
-3. **Is "email and Slack cannot both be off" still wanted** for events other than
-   Announcement? With the fallback gone it no longer guarantees anything reaches a member
-   without Slack, and it stops anyone from opting out of an event entirely.
-4. **Pre-approval applicants** get Application Received and Rejected by email but cannot
-   reach a settings page (they are held on `/pending`). Leave them on defaults, or make
-   those in-app only until onboarding unlocks?
-5. **Announcement fan-out:** build it next (in-app rows for every member from the Slack
-   announcements webhook, email for those who opted in)?
-6. **Sending domain:** which domain does Ethos own and control DNS for?
+1. **Sender address:** which address on `ethossustainability.org`? Suggested:
+   `Ethos Sustainability <notifications@ethossustainability.org>`. It goes in
+   `RESEND_FROM_ADDRESS` in Vercel; nothing in code names it.
+2. **Migration 030:** who will run it in the Supabase SQL editor? It could not be applied
+   from here.
+3. **"Recommend both":** I read "the in-app prompt" as the one-time announcement card,
+   and added a line to the settings page. Did you also want a prompt that recommends
+   email and Slack for every event, not just announcements?
+4. **Who counts as a member for announcements:** everyone with `onboarding_complete =
+   true`, which includes Board and Leads and excludes applicants still on `/pending`.
+   Right?
+5. **Announcements sync:** it stores thread replies and "joined the channel" notices as
+   announcements, so they show on the Announcements page. Fix the sync to skip them too?
