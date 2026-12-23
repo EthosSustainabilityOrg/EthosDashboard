@@ -12,7 +12,7 @@
  * UNIQUE on user_id — one record per user.
  * Created on the user's first application approval, or on first read or update of
  * /api/notification-preferences/me. Every toggle defaults to true except the
- * announcement pair once migration 030 is applied.
+ * announcement pair (migration 030).
  *
  * Email and Slack may both be false for any event type (decision 2026-12-16): the
  * in-app record is always written, and the settings page recommends keeping both on.
@@ -51,23 +51,21 @@ export interface NotificationPreferences {
   role_changed_slack: boolean;
 
   // ── Announcement events ─────────────────────────────────────────────────
-  /** Defaults to false once migration 030 is applied: announcements are in-app only by default. */
+  /** Defaults to false (migration 030): announcements are in-app only by default. */
   announcement_email: boolean;
-  /** Defaults to false once migration 030 is applied. */
+  /** Defaults to false (migration 030). */
   announcement_slack: boolean;
 
-  // ── Added by migration 030 (NOT APPLIED) ────────────────────────────────
-  // Optional only because the columns do not exist until 030 runs, so `select('*')`
-  // omits them. Remove the `?` once it is applied to production.
-  general_email?: boolean;
-  general_slack?: boolean;
-  onboarding_step_email?: boolean;
-  onboarding_step_slack?: boolean;
+  // ── Added by migration 030 (applied to production 2026-12-22) ───────────
+  general_email: boolean;
+  general_slack: boolean;
+  onboarding_step_email: boolean;
+  onboarding_step_slack: boolean;
   /**
    * Set when the member answers the one-time announcement email prompt, or changes
    * announcement_email in settings. Null means not yet asked.
    */
-  announcement_email_prompted_at?: string | null;
+  announcement_email_prompted_at: string | null;
 
   updated_at: string;
 }

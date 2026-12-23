@@ -586,9 +586,9 @@ Two open decisions block Phase 1 and are now Next priorities item 1.
 
 ## 2026-12-16 — Notification delivery wired
 
-Built, typechecked, linted and committed locally. **Not pushed, not deployed, and
-nothing is sent yet**: no `RESEND_API_KEY` exists and Slack OAuth is not wired, so
-every external send currently ends as a `Failed` audit row. The code path is complete
+Built, typechecked and linted. **Pushed to the org repo 2026-12-17. Nothing is
+delivered yet**: the Resend variables were set in Vercel by 2026-12-22, but the sending
+domain is not verified and Slack OAuth is not wired, so external sends still fail. The code path is complete
 up to the provider call.
 
 ### What was already there
@@ -731,8 +731,8 @@ queue.
 
 ## 2026-12-16 — Notification decisions applied
 
-Gautham's decisions on the questions above, applied. Committed locally, **not pushed,
-not deployed**. Migration 030 is written and **not applied**.
+Gautham's decisions on the questions above, applied. **Pushed to the org repo
+2026-12-17.** Migration 030 was applied 2026-12-22.
 
 Decisions:
 1. Retries stay in-request. No cron, no migration. Outbox is a later item.
@@ -751,13 +751,13 @@ Decisions:
   New `isEmailConfigured()` needs both key and sender; `lib/notifications.ts` uses it, so
   a missing sender is treated like a missing key (Failed audit row, no Board alert per
   notification). `resend-parental-consent` returns its existing 502 in that case.
-- `d6c3284` **Migration 030 (unapplied), types, and the preferences API.**
+- `d6c3284` **Migration 030 (applied 2026-12-22), types, and the preferences API.**
   - `supabase/migrations/030_notification_preference_opt_outs.sql`: adds
     `general_email/slack` and `onboarding_step_email/slack` (default true),
     `announcement_email_prompted_at` (nullable), sets the announcement pair's defaults to
     false, and resets existing rows' announcement pair to false (see Needs Decision).
-  - `types/notification-preferences.ts`: the new fields are **optional** because
-    `select('*')` omits them until 030 runs. Remove the `?` once it is applied.
+  - `types/notification-preferences.ts`: the new fields were optional until 030 ran. The
+    `?` was removed 2026-12-22.
   - `PATCH /api/notification-preferences/me`: accepts the new toggles (refused with "That
     notification setting is not available yet" while their columns are missing); exempts
     Announcement from the both-off rule; stamps `announcement_email_prompted_at` on the
@@ -821,9 +821,8 @@ OpenSign webhook: untouched, per decision 5.
 
 ### What is still open
 
-- **Migration 030 is not applied** (Needs Decision below). Until it is: General events
-  are in-app only, the Onboarding and Other updates rows do not show, and the prompt does
-  not appear.
+- ✅ Migration 030 applied 2026-12-22. Before it, General events were in-app only, and
+  the Onboarding and Other updates rows and the prompt did not show.
 - **Announcement fan-out not built.** The preference and prompt exist; nothing creates
   Announcement notifications yet. The Slack announcements webhook only syncs rows.
 - Pre-approval applicants have no settings page (`/pending` redirect) and usually no
@@ -836,13 +835,11 @@ OpenSign webhook: untouched, per decision 5.
 ### Needs Decision: apply migration 030
 **Flagged:** 2026-12-16. **Resolved 2026-12-16: approved**, including the reset of
 existing rows (announcement settings start off until the member answers the card).
-`03_data_model.md` amended in `4386c4d`. **Still not applied**: this machine has no
-Supabase CLI, `psql`, or database credential, and the service role key cannot run DDL
-through PostgREST. Apply it in the Supabase SQL editor, as with 029. Until then it
-blocks the General and Onboarding Step opt-outs, the announcement card, and every
-announcement email and DM.
+`03_data_model.md` amended in `4386c4d`. **Applied to production 2026-12-22** at 10:22 PM
+CT by Gautham in the Supabase SQL editor ("Success. No rows returned"). See the
+2026-12-22 section.
 
-**Third round, 2026-12-16: the code is ready and Gautham is running it himself.** Paste
+**Superseded instructions, third round, 2026-12-16:** Paste
 `supabase/migrations/030_notification_preference_opt_outs.sql` whole. It is safe to
 re-run: every `ADD COLUMN` is `IF NOT EXISTS`, and the reset skips anyone who has
 answered the card. It ends with `NOTIFY pgrst, 'reload schema'` so the app sees the new
@@ -867,7 +864,8 @@ which `03_data_model.md` declares final. Applying it needs:
 
 ### Needs Decision: sending domain
 **Flagged:** 2026-12-16. **Domain decided 2026-12-16: `ethossustainability.org`**, set
-through `RESEND_FROM_ADDRESS`. **Still open, for whoever manages that domain's DNS:**
+through `RESEND_FROM_ADDRESS` (set in Vercel, Production and Preview, as of 2026-12-22).
+**Still open, for whoever manages that domain's DNS:**
 add the DNS records Resend gives for the domain and verify it in Resend. Until it is
 verified, Resend rejects every send. **Address decided 2026-12-16:**
 `Ethos Sustainability <notifications@ethossustainability.org>` as the value of `RESEND_FROM_ADDRESS`. Nothing in code names it; it
@@ -883,9 +881,8 @@ sender in code; until the var is set every email is a `Failed` audit row.
 
 ## 2026-12-16 — Notification decisions, second round
 
-Gautham's answers to the first round's questions, applied. Committed locally, **not
-pushed, not deployed**. Migration 030 is approved but **still not applied** (no way to
-run DDL from here; see its Needs Decision entry).
+Gautham's answers to the first round's questions, applied. **Pushed to the org
+repo 2026-12-17.** Migration 030 was applied 2026-12-22 (see its Needs Decision entry).
 
 Decisions:
 1. Apply 030 and amend `03`. Existing members' announcement settings start off until
@@ -964,10 +961,9 @@ time limit, and the PostgREST 42703 code for a missing selected column.
 
 ### What is still open
 
-- **Migration 030 must be applied by hand** in the Supabase SQL editor. Then remove the
-  `?` on the five new fields in `types/notification-preferences.ts`.
-- **`RESEND_FROM_ADDRESS` is not set** (no Vercel access from here), and the domain is
-  not verified in Resend. Value decided in the third round: `Ethos Sustainability <notifications@ethossustainability.org>`.
+- ✅ Migration 030 applied and the `?` removed from the five fields, 2026-12-22.
+- `RESEND_FROM_ADDRESS` is set in Vercel as of 2026-12-22. **The domain is still not
+  verified in Resend.** Value decided in the third round: `Ethos Sustainability <notifications@ethossustainability.org>`.
 - ~~Pre-existing: the announcements sync stores thread replies and channel notices.~~
   Fixed in `26ecf3a` (third round).
 - Slack DMs go one at a time. Harmless while Slack is not wired; at 500 opted-in members
@@ -978,7 +974,7 @@ time limit, and the PostgREST 42703 code for a missing selected column.
 
 ## 2026-12-16 — Notification decisions, third round
 
-Gautham's answers to the second round. Committed locally, **not pushed, not deployed**.
+Gautham's answers to the second round. **Pushed to the org repo 2026-12-17.**
 
 Decisions:
 1. Sender: `Ethos Sustainability <notifications@ethossustainability.org>`, as the value of
@@ -1017,9 +1013,9 @@ not run.
 
 ### What is still open
 
-- Gautham applies 030, then the `?` removal in the types file.
-- `RESEND_FROM_ADDRESS` set in Vercel, and `ethossustainability.org` verified in Resend
-  through DNS by whoever manages it.
+- ✅ 030 applied and the `?` removed, 2026-12-22.
+- `ethossustainability.org` verified in Resend through DNS by whoever manages it.
+  (`RESEND_FROM_ADDRESS` is set in Vercel as of 2026-12-22.)
 - Any join notices or thread replies already stored stay on the Announcements page until
   the cleanup below is run.
 
@@ -1060,7 +1056,7 @@ replies and notices stored before `26ecf3a`, previewed first, not run.
 
 ## 2026-12-17 — OpenSign corrections and event gate
 
-Committed locally, **not pushed, not deployed**. This was Next priorities item 3.
+**Pushed to the org repo 2026-12-17.** This was Next priorities item 3.
 
 ### What changed
 
@@ -1136,10 +1132,9 @@ In particular:
   still without `objectId`. They were out of this task's scope and the response shape
   is unconfirmed. If createdocument returns `objectId`, both routes will return 502 "did
   not include a document ID" until it is added. Fix together with the body.
-- **Leads and Board still get no email for this notice until migration 030 is applied.**
-  `Onboarding Step` reads `onboarding_step_email`, a 030 column; until then the
-  preference lookup fails with 42703 and the notice is in-app only (fail closed, by
-  design of `lib/notifications.ts`). After 030, email also needs Resend set up.
+- **Leads and Board still get no email for this notice until the sending domain is
+  verified in Resend.** The other blocker, migration 030 (`onboarding_step_email`), was
+  applied 2026-12-22.
 - `declined` on a document already Signed would also reset it to Not Started, with
   `completed_at` left set. OpenSign is not expected to send that, and resetting fails
   safe, but it is not specifically guarded.
@@ -1149,7 +1144,7 @@ In particular:
 
 ## 2026-12-17 — Privacy Policy and Terms routes (placeholder content)
 
-Committed locally, **not pushed, not deployed**. This was Next priorities item 4.
+**Pushed to the org repo 2026-12-17.** This was Next priorities item 4.
 
 ### What changed
 
@@ -1291,6 +1286,37 @@ flagged elements are deliberate `truncate` text and long values inside inputs.
 
 ---
 
+## 2026-12-22 — Migration 030 applied, Resend variables set
+
+### What changed
+
+- **Migration 030 applied to production** by Gautham in the Supabase SQL editor at
+  10:22 PM CT ("Success. No rows returned").
+- **`RESEND_API_KEY` and `RESEND_FROM_ADDRESS` set in Vercel**, Production and Preview.
+- `types/notification-preferences.ts`: `?` removed from the five 030 fields, and the
+  "not applied" comments updated.
+- This file: stale "not pushed" and "`@dnd-kit` not installed" notes corrected. The
+  notification, OpenSign and legal work went to the org repo on 2026-12-17.
+
+### What was verified
+
+- `node node_modules/typescript/lib/tsc.js --noEmit`: clean.
+- The push state, from `git log origin/main` and its reflog. The personal fork's `main`
+  was at the same commit (`b250730`), from `git ls-remote`. The Vercel build itself was
+  not checked.
+- 030 and the Vercel variables are as reported by Gautham, not queried from here.
+
+### What is still open
+
+- **DNS verification of `ethossustainability.org` in Resend.** Until it is done Resend
+  rejects every send. With both variables set, `isEmailConfigured()` is true in any
+  deployment that has them, so each failed send is now retried and raises a Board
+  `system_logs` alert. The quiet path for unconfigured email no longer applies.
+- Vercel applies changed variables only to new deployments, so a deployment built before
+  they were set does not have them.
+
+---
+
 ## Known remaining issues
 
 - ✅ Project delete implemented 2026-10-04, conditional, and specified at `13_api_spec_part1.md:419` — see "Needs Decision"
@@ -1299,11 +1325,11 @@ flagged elements are deliberate `truncate` text and long values inside inputs.
 - ✅ Past shifts rejected, 2026-10-29 (decision on issue #7). The wizard step, wizard save, and EditProjectForm add/save refuse a start time before the browser's current local time; `POST` and `PATCH` shift routes refuse one that is past in every timezone (>12h behind as UTC). Helpers in `lib/shift-time.ts`. This removes the main path to the old wizard edge case (add a past shift, save, remove it). It can still happen if a shift starts while the wizard is open; the save-time recheck then tells the Lead to change or remove it. Verified: typecheck, lint (no new warnings), and 8 scripted cases against `lib/shift-time.ts`. Not verified in a browser
 - ✅ Closed projects no longer count as active, 2026-10-29 (decision on issue #2). Both active-application queries, `POST /api/applications` and `PATCH /api/applications/:id/approve`, now filter `projects.closed_at IS NULL` through the existing `!inner` join. Affects the 3-project cap and the HQ rule. Verified by typecheck only; the embedded-filter syntax has not been run against the live database
 - **Timezone bug, pre-existing, not fixed (issue to open).** Shift times are stored as timezone-less wall-clock strings (`TIMESTAMP`, sent raw from `datetime-local`), but the shift PATCH and DELETE routes compare them to UTC `now`. For a Lead behind UTC, a shift starting within their UTC offset (up to 7–8h in the US) is treated as already passed and cannot be edited or removed. A real fix stores `TIMESTAMPTZ` and needs a data migration with a decision about what timezone existing rows were entered in
-- Notification delivery wired 2026-12-16 (`cdcf3b0`, `e00fc20`, `3859dd2`, local, not pushed). Nothing is actually sent until `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` are set and Slack OAuth populates `slack_user_id`. Exceptions: the OpenSign webhook and resend-parental-consent (see the 2026-12-16 section). Not runtime-tested
-- Notification opt-outs, announcement card and announcement fan-out 2026-12-16 (`cb4dcb3` to `6159621`, local, not pushed). Migration 030 is approved but not applied; until it is, General, Onboarding Step and Announcement are in-app only. Not runtime-tested
+- Notification delivery wired 2026-12-16 (`cdcf3b0`, `e00fc20`, `3859dd2`, pushed 2026-12-17). `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` are set in Vercel as of 2026-12-22, but no email is delivered until the domain is verified in Resend, and no Slack DM until Slack OAuth populates `slack_user_id`. Exceptions: the OpenSign webhook and resend-parental-consent (see the 2026-12-16 section). Not runtime-tested
+- Notification opt-outs, announcement card and announcement fan-out 2026-12-16 (`cb4dcb3` to `6159621`, pushed 2026-12-17). Migration 030 applied 2026-12-22. Not runtime-tested
 - ✅ Announcements sync skips thread replies and channel notices, 2026-12-16 (`26ecf3a`). Rows synced before that are untouched
 - ✅ OpenSign header, endpoint, auth, `objectId` and event gate fixed 2026-12-17 (`bd2f728`). The createdocument request body is still unconfirmed (TODO in `lib/opensign.ts`)
-- `@dnd-kit` not installed (kanban drag deferred)
+- Kanban drag not built (deferred). `@dnd-kit/core` and `@dnd-kit/sortable` are installed (`a82bc8c`), so the package is no longer the blocker
 - `types/supabase-ssr.d.ts` shim still present (real package installed on Vercel, shim only affects local dev)
 - The API auth consolidation is unverified at runtime — typecheck and inspection only. A Board/Lead/Member click-through of the live deployment is owed
 - ✅ HQ project rules now also enforced at approval, 2026-10-17. `PATCH /api/applications/:id/approve` refuses (409 `CONFLICT`) if the volunteer already holds an active HQ project, or if the target is HQ and they hold any active project. `isHqProjectType` moved to `lib/project-types.ts`, shared with `POST /api/applications`. A missing project type on the target counts as HQ, so the check fails closed. Verified by typecheck and the auth grep only; no approval has been run against the live DB for any of the three branches. Not atomic, same as the 3-project check: two Leads approving at the same instant could both pass
@@ -1313,7 +1339,7 @@ flagged elements are deliberate `truncate` text and long values inside inputs.
 
 1. Chapter model decisions. **Decided 2026-10-12:** Board approves every role request (open decision 2). **Decided 2026-10-18:** open decision 4. Every chapter may fundraise for its own budget, report-only and shown on the dashboard; HQ money needs Board approval via a fund request; events always need HQ approval. So `Standalone` is a label with no behavioural branch. Adds an undesigned per-chapter budget ledger to Phase 3. **Decided 2026-10-29:** all remaining open decisions (1, 3, 5, 6, 7): activities get their own table; the 3-project cap stays on projects only; terms expire automatically; Chapter Head is its own seat above President (may be the same person), and acts when the President seat is empty, then the VP; no dues for any member; the President verifies membership. The plan's officer model was reworked to match (Chapter Head seat replaces the `is_chapter_lead` flag; `ended_at` added). **Decided 2026-11-03:** officer terms end on the first June 30 after approval, org-wide, "for now". No chapter-model decisions remain open. Phase 1 can start
    - OpenSign fix started 2026-10-12, no code changed. Confirmed against docs.opensignlabs.com: base URL `https://app.opensignlabs.com/api/v1.2`, `x-api-token` header, `POST /createdocument/:template_id`, webhook header `x-webhook-signature` (HMAC-SHA256 hex), events `created`/`viewed`/`signed`/`completed`/`declined`, payload carries `objectId`. **Not confirmed:** the createdocument request body (signer/role fields) and its response field names; the public docs page leaves both blank. Get them from the Debug UI or a sandbox call before writing the client
-2. Resend setup: account, verify `ethossustainability.org` in Resend through DNS (see Needs Decision), then `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` in Vercel; there is no fallback sender. The client in `lib/resend.ts` is already correct against the real API, and as of 2026-12-16 every notification path except the two noted exceptions is routed through `lib/notifications.ts`, so this is setup only. After setting the key, check for `Email` rows with `status = 'Sent'` in `notifications`
+2. Resend setup: verify `ethossustainability.org` in Resend through DNS (see Needs Decision). `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` are set in Vercel (Production and Preview) as of 2026-12-22; there is no fallback sender. The client in `lib/resend.ts` is already correct against the real API, and as of 2026-12-16 every notification path except the two noted exceptions is routed through `lib/notifications.ts`, so this is setup only. After the domain is verified, check for `Email` rows with `status = 'Sent'` in `notifications`
 3. ✅ OpenSign code corrections and event gate, 2026-12-17 (`bd2f728`). Still owed: one curl against `https://sandbox.opensignlabs.com/api/v1.2/createdocument/{template_id}` once an OpenSign API token exists, to confirm the request body and the response id field; then fix `lib/opensign.ts` and the two send routes' extractors to match. See the 2026-12-17 OpenSign section
 4. ✅ Privacy Policy and Terms routes, 2026-12-17 (`1771230`), placeholder content only. **The text still needs a qualified human**; see the 2026-12-17 legal section
 5. ✅ Responsive pass, 2026-12-17 (`8f7289a`). Every dashboard page rendered at 375 as Board, Member and Lead, and the changed pages at 768 and 1280, against a local fake backend. Still owed: a click-through on a real phone, plus modals, Kanban and the onboarding pages. See the 2026-12-17 responsive section
@@ -1328,8 +1354,8 @@ flagged elements are deliberate `truncate` text and long values inside inputs.
 - Set `OPENSIGN_WAIVER_TEMPLATE_ID` env var in Vercel
 - Set `OPENSIGN_CONSENT_TEMPLATE_ID` env var in Vercel
 - When manually creating Board/Lead users in Supabase, always set `onboarding_complete = true`
-- Resend: verify `ethossustainability.org` in Resend through DNS, then set `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` = `Ethos Sustainability <notifications@ethossustainability.org>` in Vercel. There is no fallback sender in code since `cb4dcb3`
-- Apply migration 030 in the Supabase SQL editor (approved 2026-12-16; Gautham is running it): paste `supabase/migrations/030_notification_preference_opt_outs.sql` whole. Then remove the `?` on its five fields in `types/notification-preferences.ts`
+- Resend: verify `ethossustainability.org` in Resend through DNS. ✅ `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` set in Vercel (Production and Preview), 2026-12-22; the decided sender is `Ethos Sustainability <notifications@ethossustainability.org>`. There is no fallback sender in code since `cb4dcb3`
+- ✅ Migration 030 applied 2026-12-22, and the `?` removed from its five fields in `types/notification-preferences.ts`
 - Optional: run `supabase/cleanup/2026-12-17_announcements_replies_and_notices.sql` in the SQL editor to remove notices and replies stored before `26ecf3a`. Pasting it whole runs only the previews; uncomment the DELETEs after checking them
 
 ## Questions for Gautham
