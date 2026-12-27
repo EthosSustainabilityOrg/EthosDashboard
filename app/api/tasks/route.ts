@@ -111,6 +111,25 @@ async function getAuthorizedProjectIds(userId: string, roleId: number, projectId
   return data?.map((application) => application.project_id) ?? [];
 }
 
+/**
+ * The caller's own active projects: approved on the application, and not closed. Any role
+ * may be assigned work on a project they do not run, so this ignores role.
+ */
+async function getOwnActiveProjectIds(userId: string): Promise<string[]> {
+  const { data, error } = await supabaseAdmin
+    .from('applications')
+    .select('project_id, projects!inner ( closed_at )')
+    .eq('user_id', userId)
+    .eq('status', 'Approved')
+    .is('projects.closed_at', null)
+    .returns<ApprovedApplicationRow[]>();
+
+  // Thrown, not swallowed: an empty list would read as "you have no tasks".
+  if (error) throw new Error(error.message);
+
+  return data.map((application) => application.project_id);
+}
+
 async function hydrateTasks(tasks: Task[]): Promise<TaskListItem[]> {
   if (tasks.length === 0) {
     return [];
@@ -194,12 +213,12 @@ export async function GET(req: NextRequest): Promise<NextResponse<ApiResponse<Ta
       );
     }
 
-    // Member fetching their own tasks by assigned_to (no project_id): assignedTo is
-    // already verified to equal auth.userId above, and the assigned_to filter below
-    // scopes the query to their own tasks, so no project-based restriction is needed.
+    // Anyone fetching their own tasks (My Work, and "My tasks" on Home) gets them across
+    // all their active projects. The role scoping would drop a Lead's tasks on projects
+    // another Lead runs. The assigned_to filter below keeps this to the caller's own rows.
     const authorizedProjectIds =
-      orgRoleId === 1 && !projectId && assignedTo
-        ? null
+      !projectId && assignedTo === auth.userId
+        ? await getOwnActiveProjectIds(auth.userId)
         : await getAuthorizedProjectIds(auth.userId, orgRoleId, projectId);
 
     if (authorizedProjectIds !== null && authorizedProjectIds.length === 0) {
