@@ -1365,6 +1365,44 @@ flagged elements are deliberate `truncate` text and long values inside inputs.
 
 ---
 
+## 2026-12-27 — Check command, Show closed, refetch on focus
+
+Gautham's answers to the kanban questions, applied.
+
+### What changed
+
+- `cb51124` **`node scripts/check.mjs`** (also `npm run check`): `next typegen`, then the
+  typecheck and ESLint on the whole repo side by side. Runs from `node_modules` directly, so
+  it needs no npm. Lint warnings do not fail it; errors do.
+  - Whole-repo lint was already failing on three `any`s in `types/supabase-ssr.d.ts`. The
+    shim now returns the real `SupabaseClient` type, so Supabase calls in components and
+    pages are type-checked instead of `any`. That exposed one bad cast, in
+    `open-calls/page.tsx`, now `.returns<ApplicationRow[]>()`. No runtime change.
+- `0ae3517` **Show closed and refetch.**
+  - `GET /api/tasks` takes `closed=true`: the caller's own tasks on closed projects only.
+    Any other use of `closed` is a 400. Spec amended in `13_api_spec_part2.md`, and `07`.
+  - My Work has a "Show closed" toggle, off by default, which adds a read-only "Closed
+    projects" list under either view. The remaining count leaves those tasks out.
+  - `lib/use-refetch-on-focus.ts`: My Work and the project Tasks tab reload their tasks when
+    the user returns. A reload that overlaps a card move is dropped, so it cannot undo the
+    move. A failed reload keeps what is on screen.
+
+### What was verified
+
+- `node scripts/check.mjs`: passes, with 23 existing lint warnings and 0 errors.
+- In a browser against the local fake Supabase: nine `GET /api/tasks` cases for the filter
+  and its refusals; the toggle at 1400 and 375px; a change made elsewhere appears after
+  focus on both pages; one reload when both focus events fire; tasks stay on screen when the
+  reload fails; a card dragged during a slow reload stays where it was dropped.
+
+### What is still open
+
+- Not run against the live database.
+- `PATCH /api/tasks/:task_id` still accepts changes to tasks on closed projects. My Work
+  shows them read-only, but the API does not enforce it.
+
+---
+
 ## Known remaining issues
 
 - ✅ Project delete implemented 2026-10-04, conditional, and specified at `13_api_spec_part1.md:419` — see "Needs Decision"
@@ -1411,9 +1449,6 @@ flagged elements are deliberate `truncate` text and long values inside inputs.
 All notification questions are answered (see the "Notification decisions" sections and
 the 2026-12-17 cleanup section).
 
-From the 2026-12-27 kanban work:
-1. My Work and Home's "My tasks" now leave out tasks on closed projects ("all active
-   projects" in `07`, plus the 2026-10-29 decision that closed projects are not active).
-   Is that right, or should finished work on closed projects stay visible somewhere?
-2. `07` says drags update "in real time via Supabase". They save at once through the API,
-   but another person's open board does not update until they reload. Is live syncing wanted?
+The two from the 2026-12-27 kanban work are answered and built: closed-project tasks stay
+off My Work and Home behind a "Show closed" toggle, and there is no live syncing for now
+(the boards refetch when the tab regains focus). Nothing open.
