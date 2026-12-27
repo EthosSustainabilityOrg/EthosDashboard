@@ -1197,7 +1197,8 @@ In particular:
 
 ## 2026-12-17 — Responsive pass on the pages
 
-Committed locally, **not pushed, not deployed**. This was Next priorities item 5.
+**Pushed to the org repo 2026-12-23**, and on the personal fork's `main` as of 2026-12-27
+(the fork is at `0e23997`). The Vercel build was not checked. This was Next priorities item 5.
 `FullSidebarLayout.tsx` was not touched.
 
 ### What changed
@@ -1317,6 +1318,53 @@ flagged elements are deliberate `truncate` text and long values inside inputs.
 
 ---
 
+## 2026-12-27 — Kanban drag-and-drop, My Work own tasks only
+
+### What changed
+
+- `0aa9efb` **`GET /api/tasks`** (`app/api/tasks/route.ts`). When the caller asks for their own
+  tasks (`assigned_to` is themselves, no `project_id`), the scope is now their approved
+  applications on projects that are not closed, for every role. Before, a Lead got only
+  tasks on projects they created, so work assigned on another Lead's project was missing.
+  Home's "My tasks" uses the same call and changes with it.
+- `d0932bc` **Boards and My Work.**
+  - `components/ui/TaskBoard.tsx` (new): columns, dragging and saving, shared by
+    `TaskKanbanView` and `ProjectTaskKanbanView`. Saves through `PATCH /api/tasks/:task_id`.
+    The card moves at once and goes back with a message if the save fails. Mouse, touch
+    (press and hold, so swiping still scrolls) and keyboard (Space, arrows, Space).
+  - `lib/task-permissions.ts` (new): which drags the boards offer. It mirrors the PATCH
+    route, which was already correct, is unchanged, and is still what enforces the rules.
+    Members move only their own tasks, never out of or into Awaiting Input. Leads on
+    projects they created, and Board, move anything.
+  - `app/(dashboard)/work/page.tsx`: fetches only the user's own tasks. It used to load
+    every task on every project in the applications list, which for Board was org-wide.
+    A failed load now shows a message instead of "Loading..." forever.
+  - `ProjectTasksTab` no longer keeps its own copy of the tasks; `ProjectDetailShell` owns
+    them. The copy lost status changes when switching tabs and hid new tasks until then.
+
+### What was verified
+
+- `tsc --noEmit` and `eslint` on every touched file: clean. CLAUDE.md auth grep: zero hits.
+- **Run in a browser** (`next dev` against a local fake Supabase, no production data; the
+  fake lives outside the repo):
+  - The own-task list as Member, Lead and Board: only their own tasks, closed project left
+    out, the Lead's task on another Lead's project included.
+  - Eight PATCH cases through the real route, all as specified in `13`.
+  - My Work as Member: mouse drag saves; a drag to Awaiting Input, a drag of a blocked task
+    and a drop outside the board change nothing; keyboard drag reopens a completed task;
+    at 375px no sideways scroll, a swipe does not pick a card up, press and hold does.
+  - Project board as Lead: moves others' tasks and unblocks Awaiting Input; the move
+    survives a tab switch; a refused save puts the card back and shows the message; a click
+    still opens the sheet and a drag does not. As Member: only own cards are draggable.
+
+### What is still open
+
+- Not run against the live database. The new closed-project filter uses the same embedded
+  syntax as the approve route, which has not been observed there either.
+- Touch was tested with simulated events, not on a real phone.
+
+---
+
 ## Known remaining issues
 
 - ✅ Project delete implemented 2026-10-04, conditional, and specified at `13_api_spec_part1.md:419` — see "Needs Decision"
@@ -1329,7 +1377,7 @@ flagged elements are deliberate `truncate` text and long values inside inputs.
 - Notification opt-outs, announcement card and announcement fan-out 2026-12-16 (`cb4dcb3` to `6159621`, pushed 2026-12-17). Migration 030 applied 2026-12-22. Not runtime-tested
 - ✅ Announcements sync skips thread replies and channel notices, 2026-12-16 (`26ecf3a`). Rows synced before that are untouched
 - ✅ OpenSign header, endpoint, auth, `objectId` and event gate fixed 2026-12-17 (`bd2f728`). The createdocument request body is still unconfirmed (TODO in `lib/opensign.ts`)
-- Kanban drag not built (deferred). `@dnd-kit/core` and `@dnd-kit/sortable` are installed (`a82bc8c`), so the package is no longer the blocker
+- ✅ Kanban drag-and-drop on both boards, and My Work limited to the user's own tasks, 2026-12-27 (`0aa9efb`, `d0932bc`). See the 2026-12-27 section
 - `types/supabase-ssr.d.ts` shim still present (real package installed on Vercel, shim only affects local dev)
 - The API auth consolidation is unverified at runtime — typecheck and inspection only. A Board/Lead/Member click-through of the live deployment is owed
 - ✅ HQ project rules now also enforced at approval, 2026-10-17. `PATCH /api/applications/:id/approve` refuses (409 `CONFLICT`) if the volunteer already holds an active HQ project, or if the target is HQ and they hold any active project. `isHqProjectType` moved to `lib/project-types.ts`, shared with `POST /api/applications`. A missing project type on the target counts as HQ, so the check fails closed. Verified by typecheck and the auth grep only; no approval has been run against the live DB for any of the three branches. Not atomic, same as the 3-project check: two Leads approving at the same instant could both pass
@@ -1342,7 +1390,7 @@ flagged elements are deliberate `truncate` text and long values inside inputs.
 2. Resend setup: verify `ethossustainability.org` in Resend through DNS (see Needs Decision). `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` are set in Vercel (Production and Preview) as of 2026-12-22; there is no fallback sender. The client in `lib/resend.ts` is already correct against the real API, and as of 2026-12-16 every notification path except the two noted exceptions is routed through `lib/notifications.ts`, so this is setup only. After the domain is verified, check for `Email` rows with `status = 'Sent'` in `notifications`
 3. ✅ OpenSign code corrections and event gate, 2026-12-17 (`bd2f728`). Still owed: one curl against `https://sandbox.opensignlabs.com/api/v1.2/createdocument/{template_id}` once an OpenSign API token exists, to confirm the request body and the response id field; then fix `lib/opensign.ts` and the two send routes' extractors to match. See the 2026-12-17 OpenSign section
 4. ✅ Privacy Policy and Terms routes, 2026-12-17 (`1771230`), placeholder content only. **The text still needs a qualified human**; see the 2026-12-17 legal section
-5. ✅ Responsive pass, 2026-12-17 (`8f7289a`). Every dashboard page rendered at 375 as Board, Member and Lead, and the changed pages at 768 and 1280, against a local fake backend. Still owed: a click-through on a real phone, plus modals, Kanban and the onboarding pages. See the 2026-12-17 responsive section
+5. ✅ Responsive pass, 2026-12-17 (`8f7289a`). Every dashboard page rendered at 375 as Board, Member and Lead, and the changed pages at 768 and 1280, against a local fake backend. Still owed: a click-through on a real phone, plus modals and the onboarding pages (My Work's Kanban was checked at 375 on 2026-12-27; the project board's was not). See the 2026-12-17 responsive section
 6. Runtime verification as Member and Lead. Everything so far is Board-only plus typecheck, and all three recurring bug classes in this repo are invisible to the compiler
 7. Test full onboarding flow end to end
 
@@ -1361,4 +1409,11 @@ flagged elements are deliberate `truncate` text and long values inside inputs.
 ## Questions for Gautham
 
 All notification questions are answered (see the "Notification decisions" sections and
-the 2026-12-17 cleanup section). Nothing open from this work.
+the 2026-12-17 cleanup section).
+
+From the 2026-12-27 kanban work:
+1. My Work and Home's "My tasks" now leave out tasks on closed projects ("all active
+   projects" in `07`, plus the 2026-10-29 decision that closed projects are not active).
+   Is that right, or should finished work on closed projects stay visible somewhere?
+2. `07` says drags update "in real time via Supabase". They save at once through the API,
+   but another person's open board does not update until they reload. Is live syncing wanted?
