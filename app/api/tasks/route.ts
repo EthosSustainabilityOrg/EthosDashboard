@@ -112,17 +112,21 @@ async function getAuthorizedProjectIds(userId: string, roleId: number, projectId
 }
 
 /**
- * The caller's own active projects: approved on the application, and not closed. Any role
- * may be assigned work on a project they do not run, so this ignores role.
+ * The projects the caller is approved on: the active ones, or with `closed` only the
+ * closed ones. Any role may be assigned work on a project they do not run, so this
+ * ignores role.
  */
-async function getOwnActiveProjectIds(userId: string): Promise<string[]> {
-  const { data, error } = await supabaseAdmin
+async function getOwnProjectIds(userId: string, closed: boolean): Promise<string[]> {
+  const query = supabaseAdmin
     .from('applications')
     .select('project_id, projects!inner ( closed_at )')
     .eq('user_id', userId)
-    .eq('status', 'Approved')
-    .is('projects.closed_at', null)
-    .returns<ApprovedApplicationRow[]>();
+    .eq('status', 'Approved');
+
+  const { data, error } = await (closed
+    ? query.not('projects.closed_at', 'is', null)
+    : query.is('projects.closed_at', null)
+  ).returns<ApprovedApplicationRow[]>();
 
   // Thrown, not swallowed: an empty list would read as "you have no tasks".
   if (error) throw new Error(error.message);
@@ -173,6 +177,7 @@ export async function GET(req: NextRequest): Promise<NextResponse<ApiResponse<Ta
     const projectId = searchParams.get('project_id');
     const assignedTo = searchParams.get('assigned_to');
     const status = searchParams.get('status');
+    const closedParam = searchParams.get('closed');
     const page = parsePositiveInt(searchParams.get('page'), 1, 1000);
     const perPage = parsePositiveInt(searchParams.get('per_page'), 50, 100);
     const from = (page - 1) * perPage;
@@ -199,6 +204,22 @@ export async function GET(req: NextRequest): Promise<NextResponse<ApiResponse<Ta
       );
     }
 
+    if (closedParam !== null && closedParam !== 'true' && closedParam !== 'false') {
+      return NextResponse.json(
+        { data: null, error: { code: 'VALIDATION_ERROR', message: 'Invalid closed filter' } },
+        { status: 400 }
+      );
+    }
+
+    const isOwnTasks = !projectId && assignedTo === auth.userId;
+
+    if (closedParam !== null && !isOwnTasks) {
+      return NextResponse.json(
+        { data: null, error: { code: 'VALIDATION_ERROR', message: 'The closed filter only applies to your own tasks' } },
+        { status: 400 }
+      );
+    }
+
     if (orgRoleId === 1 && !projectId && !assignedTo) {
       return NextResponse.json(
         { data: null, error: { code: 'FORBIDDEN', message: 'Members must provide project_id or assigned_to' } },
@@ -214,11 +235,11 @@ export async function GET(req: NextRequest): Promise<NextResponse<ApiResponse<Ta
     }
 
     // Anyone fetching their own tasks (My Work, and "My tasks" on Home) gets them across
-    // all their active projects. The role scoping would drop a Lead's tasks on projects
+    // all their active projects, or their closed ones with closed=true. The role scoping would drop a Lead's tasks on projects
     // another Lead runs. The assigned_to filter below keeps this to the caller's own rows.
     const authorizedProjectIds =
-      !projectId && assignedTo === auth.userId
-        ? await getOwnActiveProjectIds(auth.userId)
+      isOwnTasks
+        ? await getOwnProjectIds(auth.userId, closedParam === 'true')
         : await getAuthorizedProjectIds(auth.userId, orgRoleId, projectId);
 
     if (authorizedProjectIds !== null && authorizedProjectIds.length === 0) {

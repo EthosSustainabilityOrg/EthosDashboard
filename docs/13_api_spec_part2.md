@@ -291,8 +291,11 @@ Get tasks. Scope depends on role and query.
 - `project_id` — uuid, filter by project (required for members — cannot fetch all tasks org-wide)
 - `assigned_to` — uuid (self only for members, any for Lead on own project, any for Board)
 - `status` — enum
+- `closed` — boolean, default false. Only valid when `assigned_to` is the caller and `project_id` is absent. `true` returns the caller's tasks on closed projects only
 - `page` — integer, default 1
 - `per_page` — integer, default 50
+**Logic:**
+- When `assigned_to` is the caller and `project_id` is absent, any role gets their own tasks across every project they are approved on. Closed projects are left out unless `closed=true`
 **Response:**
 ```json
 {
@@ -318,7 +321,7 @@ Get tasks. Scope depends on role and query.
   "error": null
 }
 ```
-**Errors:** UNAUTHORIZED, FORBIDDEN
+**Errors:** UNAUTHORIZED, FORBIDDEN, VALIDATION_ERROR
 
 ---
 

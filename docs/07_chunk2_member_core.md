@@ -53,6 +53,7 @@ Sections in this chunk:
 ### Logic
 - Only shows tasks assigned to the current user
 - Tasks from all active projects appear here
+- "Show closed" toggle (off by default) adds a read-only list of the user's tasks on closed projects
 - Awaiting Input tasks are visually flagged — member cannot move them until a Project Lead or Board updates them
 - If a task has no due date it appears at the bottom of its group
 

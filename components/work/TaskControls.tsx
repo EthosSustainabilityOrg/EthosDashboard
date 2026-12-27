@@ -1,6 +1,7 @@
 'use client';
 
 import { Select } from '@/components/ui/Select';
+import { Toggle } from '@/components/ui/Toggle';
 
 type ViewMode = 'list' | 'kanban';
 type GroupBy = 'project' | 'status' | 'due_date';
@@ -13,6 +14,8 @@ type TaskControlsProps = {
   onGroupByChange: (groupBy: GroupBy) => void;
   orderBy: OrderBy;
   onOrderByChange: (orderBy: OrderBy) => void;
+  showClosed: boolean;
+  onShowClosedChange: (showClosed: boolean) => void;
 };
 
 const groupOptions = [
@@ -34,24 +37,29 @@ export function TaskControls({
   onGroupByChange,
   orderBy,
   onOrderByChange,
+  showClosed,
+  onShowClosedChange,
 }: TaskControlsProps) {
   return (
     <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-      <div className="inline-flex rounded-md bg-sand p-1">
-        {(['list', 'kanban'] as ViewMode[]).map((mode) => (
-          <button
-            key={mode}
-            type="button"
-            onClick={() => onViewModeChange(mode)}
-            className={`h-9 rounded px-4 text-sm font-semibold capitalize transition ${
-              viewMode === mode
-                ? 'bg-espresso text-cream'
-                : 'bg-sand text-espresso hover:bg-peach-light'
-            }`}
-          >
-            {mode}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="inline-flex rounded-md bg-sand p-1">
+          {(['list', 'kanban'] as ViewMode[]).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => onViewModeChange(mode)}
+              className={`h-9 rounded px-4 text-sm font-semibold capitalize transition ${
+                viewMode === mode
+                  ? 'bg-espresso text-cream'
+                  : 'bg-sand text-espresso hover:bg-peach-light'
+              }`}
+            >
+              {mode}
+            </button>
+          ))}
+        </div>
+        <Toggle checked={showClosed} onChange={onShowClosedChange} label="Show closed" />
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">

@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createBrowserClient } from '@supabase/ssr';
+import type { ApiResponse } from '@/types/api';
 import type { File } from '@/types/files';
 import type { Project } from '@/types/projects';
 import type { ProjectUpdate } from '@/types/project-updates';
@@ -17,6 +19,7 @@ import { ProjectFilesTab } from '@/components/project-detail/ProjectFilesTab';
 import { ProjectTasksTab } from '@/components/project-detail/ProjectTasksTab';
 import { ProjectUpdatesTab } from '@/components/project-detail/ProjectUpdatesTab';
 import { Button } from '@/components/ui/Button';
+import { useRefetchOnFocus } from '@/lib/use-refetch-on-focus';
 
 export type ProjectDetailTab = 'overview' | 'tasks' | 'files' | 'updates';
 
@@ -55,6 +58,11 @@ type ProjectTask = Task & {
   project_name: string;
   assignee_name: string;
   created_by_name?: string;
+};
+
+type FetchedTask = Task & {
+  project_name: string | null;
+  assignee_name: string | null;
 };
 
 type ProjectDetail = Project & {
@@ -129,6 +137,47 @@ export function ProjectDetailShell({
     window.sessionStorage.setItem(storageKey, activeTab);
   }, [activeTab, storageKey]);
 
+  const supabase = useMemo(
+    () =>
+      createBrowserClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '',
+      ),
+    [],
+  );
+  const taskChanges = useRef(0);
+
+  async function refetchTasks() {
+    const changesBefore = taskChanges.current;
+
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session) return;
+
+      const response = await fetch(`/api/tasks?project_id=${project.project_id}&per_page=100`, {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      const body = (await response.json()) as ApiResponse<{ tasks: FetchedTask[] }>;
+
+      // A card moved or added while this was loading makes the response stale.
+      if (!response.ok || body.error || taskChanges.current !== changesBefore) return;
+
+      setLocalTasks(
+        body.data.tasks.map((task) => ({
+          ...task,
+          project_name: task.project_name ?? project.name,
+          assignee_name: task.assignee_name ?? 'Unassigned',
+        })),
+      );
+    } catch {
+      // Keep what is on screen; the next return to the tab tries again.
+    }
+  }
+
+  useRefetchOnFocus(refetchTasks, activeTab === 'tasks');
+
   const counts = useMemo(
     () => ({
       tasks: tabCounts?.tasks ?? localTasks.length,
@@ -173,11 +222,12 @@ export function ProjectDetailShell({
             currentUserId={currentUserId}
             isLead={isLead}
             isBoard={isBoard}
-            onTaskChange={(taskId, changes) =>
+            onTaskChange={(taskId, changes) => {
+              taskChanges.current += 1;
               setLocalTasks((current) =>
                 current.map((task) => (task.task_id === taskId ? { ...task, ...changes } : task)),
-              )
-            }
+              );
+            }}
             actions={
               canManageProject ? <LeadTaskActions onNewTask={() => setNewTaskSheetOpen(true)} /> : null
             }
@@ -208,7 +258,8 @@ export function ProjectDetailShell({
           projectRoles={project.project_roles}
           teamMembers={project.team}
           onClose={() => setNewTaskSheetOpen(false)}
-          onCreated={(task) =>
+          onCreated={(task) => {
+            taskChanges.current += 1;
             setLocalTasks((current) => {
               const assignee = project.team.find((member) => member.user_id === task.assigned_to);
               return [
@@ -219,8 +270,8 @@ export function ProjectDetailShell({
                 },
                 ...current,
               ];
-            })
-          }
+            });
+          }}
         />
       ) : null}
 
