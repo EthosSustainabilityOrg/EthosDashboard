@@ -81,7 +81,8 @@ export default async function OpenCallsPage() {
     supabase
       .from('applications')
       .select('application_id, project_id, status, submitted_at, projects(name, chapters(is_hq))')
-      .eq('user_id', session.user.id),
+      .eq('user_id', session.user.id)
+      .returns<ApplicationRow[]>(),
     supabase
       .from('users')
       .select('first_name, last_name, chapter_id, active_login_email, guardian_name, guardian_email, guardian_phone')
@@ -90,7 +91,7 @@ export default async function OpenCallsPage() {
   ]);
 
   const projectRows = (projectsResult.data ?? []) as ProjectRow[];
-  const applicationRows = (applicationsResult.data ?? []) as ApplicationRow[];
+  const applicationRows = applicationsResult.data ?? [];
   const userRow = userResult.data as UserRow | null;
 
   // Chapter comes from the users row, never from a JWT claim: the custom claims
