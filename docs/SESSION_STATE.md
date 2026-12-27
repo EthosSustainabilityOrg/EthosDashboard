@@ -1398,8 +1398,35 @@ Gautham's answers to the kanban questions, applied.
 ### What is still open
 
 - Not run against the live database.
-- `PATCH /api/tasks/:task_id` still accepts changes to tasks on closed projects. My Work
-  shows them read-only, but the API does not enforce it.
+- ✅ Closed-project task statuses are now enforced by the API; see the next section.
+
+---
+
+## 2026-12-27 — Closed-project tasks frozen, check recorded
+
+Gautham's answers to the last two questions, applied.
+
+### What changed
+
+- `PATCH /api/tasks/:task_id` returns 409 `CONFLICT` for a status change on a closed
+  project's task, for every role, after the permission check. Spec amended. Other fields
+  (title, assignee and so on) are not covered and can still be edited by Board and the Lead.
+- The project Tasks tab is read-only for status on a closed project (only Board can open
+  one): no drags, and the task sheet shows the status as text.
+- `CLAUDE.md`: run `node scripts/check.mjs` before every commit.
+
+### What was verified
+
+- `node scripts/check.mjs` passes.
+- Through the real route against the local fake Supabase: Member, Lead and Board each get
+  409 on the closed project's task; someone else's task is still 403; an open project's
+  task still updates; a title edit by Board on the closed one still works.
+- In a browser as Board on the closed project: no card is draggable and the sheet has no
+  status dropdown.
+
+### What is still open
+
+- Not run against the live database.
 
 ---
 

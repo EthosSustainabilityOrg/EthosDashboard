@@ -180,6 +180,7 @@ This section applies when working on this repo without someone reviewing each ch
 - Check the "Needs Decision" section for anything that blocks or overlaps the task.
 
 ### Before considering any task done
+- Before every commit, run `node scripts/check.mjs`; it must pass.
 - Run the typecheck: `npx tsc --noEmit`. If the `.bin` shim fails (it is a Windows shim
   and breaks under WSL, Codespaces, or any Linux shell with `exec: node.exe: not found`),
   run `node node_modules/typescript/lib/tsc.js --noEmit` instead.
