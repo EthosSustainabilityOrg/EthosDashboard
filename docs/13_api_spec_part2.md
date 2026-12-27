@@ -597,7 +597,7 @@ Get all announcements.
     "announcements": [
       {
         "announcement_id": "uuid",
-        "posted_by_slack_user": "gerry_ethos",
+        "posted_by_slack_user": "gautham_ethos",
         "content": "Spring cleanup season is here!",
         "posted_at": "2025-04-01T09:00:00Z",
         "synced_at": "2025-04-01T09:00:05Z"
