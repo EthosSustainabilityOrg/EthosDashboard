@@ -25,6 +25,7 @@ type PatchTaskInput = {
 type TaskWithProjectOwner = Task & {
   projects: {
     created_by: string;
+    closed_at: string | null;
   } | null;
 };
 
@@ -85,7 +86,8 @@ async function fetchTask(taskId: string): Promise<TaskWithProjectOwner | null> {
       created_at,
       updated_at,
       projects (
-        created_by
+        created_by,
+        closed_at
       )
     `)
     .eq('task_id', taskId)
@@ -144,6 +146,14 @@ export async function PATCH(
       return NextResponse.json(
         { data: null, error: { code: 'FORBIDDEN', message: 'Cannot update this task' } },
         { status: 403 }
+      );
+    }
+
+    // A closed project is kept as a record, so its tasks keep the status they ended with.
+    if (task.projects?.closed_at && body.status !== undefined && body.status !== task.status) {
+      return NextResponse.json(
+        { data: null, error: { code: 'CONFLICT', message: 'Cannot change task status on a closed project' } },
+        { status: 409 }
       );
     }
 

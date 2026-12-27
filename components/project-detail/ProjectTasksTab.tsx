@@ -23,6 +23,8 @@ type ProjectTasksTabProps = {
   currentUserId: string;
   isLead: boolean;
   isBoard: boolean;
+  /** Task statuses are frozen once the project closes. */
+  isClosed: boolean;
   /** The parent owns the list, so changes survive switching tabs. */
   onTaskChange: (taskId: string, changes: Partial<Task>) => void;
   actions?: ReactNode;
@@ -33,6 +35,7 @@ export function ProjectTasksTab({
   currentUserId,
   isLead,
   isBoard,
+  isClosed,
   onTaskChange,
   actions = null,
 }: ProjectTasksTabProps) {
@@ -81,6 +84,7 @@ export function ProjectTasksTab({
           tasks={tasks}
           currentUserId={currentUserId}
           canManage={isLead || isBoard}
+          readOnly={isClosed}
           onTaskChange={onTaskChange}
           onTaskClick={(task) => setSelectedTask({ ...task, project_name: task.project_name ?? '' })}
         />
@@ -92,6 +96,7 @@ export function ProjectTasksTab({
           currentUserId={currentUserId}
           isLead={isLead}
           isBoard={isBoard}
+          readOnly={isClosed}
           onClose={() => setSelectedTask(null)}
           onStatusUpdated={(task) => handleStatusUpdated({ ...task, project_name: task.project_name ?? '' })}
         />

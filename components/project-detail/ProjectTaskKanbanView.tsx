@@ -15,6 +15,7 @@ type ProjectTaskKanbanViewProps = {
   currentUserId: string;
   /** Board, or the Lead who created this project. */
   canManage: boolean;
+  readOnly: boolean;
   onTaskClick: (task: ProjectTask) => void;
   onTaskChange: (taskId: string, changes: Partial<Task>) => void;
 };
@@ -40,14 +41,15 @@ export function ProjectTaskKanbanView({
   tasks,
   currentUserId,
   canManage,
+  readOnly,
   onTaskClick,
   onTaskChange,
 }: ProjectTaskKanbanViewProps) {
   return (
     <TaskBoard
       tasks={tasks}
-      currentUserId={currentUserId}
-      canManageTask={() => canManage}
+      currentUserId={readOnly ? null : currentUserId}
+      canManageTask={() => canManage && !readOnly}
       onTaskChange={onTaskChange}
       onTaskClick={onTaskClick}
       renderCard={(task) => (

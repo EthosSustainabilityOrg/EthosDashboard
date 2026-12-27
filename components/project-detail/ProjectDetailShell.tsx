@@ -222,6 +222,7 @@ export function ProjectDetailShell({
             currentUserId={currentUserId}
             isLead={isLead}
             isBoard={isBoard}
+            isClosed={project.closed_at !== null}
             onTaskChange={(taskId, changes) => {
               taskChanges.current += 1;
               setLocalTasks((current) =>

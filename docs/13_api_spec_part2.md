@@ -358,8 +358,9 @@ Update a task.
 **Logic:**
 - Member moving task to Awaiting Input: blocked — only Lead/Board can set Awaiting Input
 - Lead moving task out of Awaiting Input: allowed — this is the unblocking action
+- Status change on a task in a closed project: refused with CONFLICT, for every role
 - Status change triggers notification to task creator if changed by assignee
-**Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, VALIDATION_ERROR
+**Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT, VALIDATION_ERROR
 
 ---
 

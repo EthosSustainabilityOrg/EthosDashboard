@@ -19,6 +19,7 @@ type TaskDetailSheetProps = {
   currentUserId: string;
   isLead: boolean;
   isBoard: boolean;
+  readOnly: boolean;
   onClose: () => void;
   onStatusUpdated: (task: ProjectTask) => void;
 };
@@ -54,14 +55,15 @@ export function TaskDetailSheet({
   currentUserId,
   isLead,
   isBoard,
+  readOnly,
   onClose,
   onStatusUpdated,
 }: TaskDetailSheetProps) {
   const [status, setStatus] = useState(task.status);
   const [error, setError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
-  const canUpdateStatus = task.assigned_to === currentUserId || isLead || isBoard;
-  const memberBlocked = task.assigned_to === currentUserId && !isLead && !isBoard && task.status === 'Awaiting Input';
+  const canUpdateStatus = !readOnly && (task.assigned_to === currentUserId || isLead || isBoard);
+  const memberBlocked = !readOnly && task.assigned_to === currentUserId && !isLead && !isBoard && task.status === 'Awaiting Input';
 
   const supabase = useMemo(
     () =>
