@@ -23,6 +23,8 @@ type ProjectTasksTabProps = {
   currentUserId: string;
   isLead: boolean;
   isBoard: boolean;
+  /** The parent owns the list, so changes survive switching tabs. */
+  onTaskChange: (taskId: string, changes: Partial<Task>) => void;
   actions?: ReactNode;
 };
 
@@ -31,19 +33,17 @@ export function ProjectTasksTab({
   currentUserId,
   isLead,
   isBoard,
+  onTaskChange,
   actions = null,
 }: ProjectTasksTabProps) {
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [groupBy, setGroupBy] = useState<GroupBy>('status');
   const [orderBy, setOrderBy] = useState<OrderBy>('due_date');
-  const [localTasks, setLocalTasks] = useState(tasks);
   const [selectedTask, setSelectedTask] = useState<ProjectTask | null>(null);
-  const remainingCount = localTasks.filter((task) => task.status !== 'Complete').length;
+  const remainingCount = tasks.filter((task) => task.status !== 'Complete').length;
 
   function handleStatusUpdated(updatedTask: ProjectTask) {
-    setLocalTasks((current) =>
-      current.map((task) => (task.task_id === updatedTask.task_id ? updatedTask : task)),
-    );
+    onTaskChange(updatedTask.task_id, updatedTask);
     setSelectedTask(updatedTask);
   }
 
@@ -70,7 +70,7 @@ export function ProjectTasksTab({
 
       {viewMode === 'list' ? (
         <ProjectTaskListView
-          tasks={localTasks}
+          tasks={tasks}
           groupBy={groupBy}
           orderBy={orderBy}
           onTaskClick={(task) => setSelectedTask({ ...task, project_name: task.project_name ?? '' })}
@@ -78,7 +78,10 @@ export function ProjectTasksTab({
         />
       ) : (
         <ProjectTaskKanbanView
-          tasks={localTasks}
+          tasks={tasks}
+          currentUserId={currentUserId}
+          canManage={isLead || isBoard}
+          onTaskChange={onTaskChange}
           onTaskClick={(task) => setSelectedTask({ ...task, project_name: task.project_name ?? '' })}
         />
       )}

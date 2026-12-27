@@ -173,6 +173,11 @@ export function ProjectDetailShell({
             currentUserId={currentUserId}
             isLead={isLead}
             isBoard={isBoard}
+            onTaskChange={(taskId, changes) =>
+              setLocalTasks((current) =>
+                current.map((task) => (task.task_id === taskId ? { ...task, ...changes } : task)),
+              )
+            }
             actions={
               canManageProject ? <LeadTaskActions onNewTask={() => setNewTaskSheetOpen(true)} /> : null
             }
