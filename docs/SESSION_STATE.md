@@ -1430,6 +1430,36 @@ Gautham's answers to the last two questions, applied.
 
 ---
 
+## 2026-12-28 — OpenSign sandbox switch
+
+### What changed
+
+- `lib/opensign.ts`: `OPENSIGN_ENV=sandbox` uses `https://sandbox.opensignlabs.com/api/v1.2`.
+  Unset, empty or `live` stays live. Any other value throws before a request is made.
+- `.env.example` (new, names only, allowed through `.gitignore`), `04_infrastructure.md`
+  ("OpenSign sandbox", with the test call) and `12_security.md`.
+- The request body was **not** changed. The TODO now records OpenSign's published schema,
+  which was read out of the docs site's JS bundle: `signers[].role`, no body `template_id`,
+  optional `send_email: false`, and a response of `objectId`, `signurl`, `message`.
+
+### What was verified
+
+- `node scripts/check.mjs` passes. CLAUDE.md auth grep: zero hits.
+- The real module, transpiled and run with a stubbed `fetch`: unset, empty, `live`,
+  `sandbox` and ` Sandbox ` each hit the right URL; `sandbx` throws with no request.
+- The sandbox URL is from OpenSign's v1.2 docs. **No request was sent to OpenSign.**
+
+### What is still open
+
+- Gautham adds `OPENSIGN_ENV=sandbox` in Vercel and redeploys (`OPENSIGN_API_KEY` is
+  already saved, per Gautham), then makes the one sandbox call.
+- After that call: add `role` to the body, drop `template_id`, and add `objectId` to the
+  extractors in `send-waiver` and `send-parental-consent`. As published, today's body would
+  get a 400. OpenSign's errors are in `error`, but `sendDocument` reads `message`.
+- Remove `OPENSIGN_ENV` and swap in the live token and template ids before real members sign.
+
+---
+
 ## Known remaining issues
 
 - ✅ Project delete implemented 2026-10-04, conditional, and specified at `13_api_spec_part1.md:419` — see "Needs Decision"
@@ -1464,6 +1494,7 @@ Gautham's answers to the last two questions, applied.
 - Set `org_settings.slack_invite_link` in Supabase
 - Set `org_settings.slack_announcements_channel_id` in Supabase
 - Create OpenSign document templates
+- OpenSign sandbox testing: set `OPENSIGN_ENV` to `sandbox` in Vercel and redeploy. Remove it before going live
 - Set `OPENSIGN_WAIVER_TEMPLATE_ID` env var in Vercel
 - Set `OPENSIGN_CONSENT_TEMPLATE_ID` env var in Vercel
 - When manually creating Board/Lead users in Supabase, always set `onboarding_complete = true`

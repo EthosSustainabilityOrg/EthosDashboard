@@ -10,25 +10,38 @@ const openSignApiKey = process.env.OPENSIGN_API_KEY;
 export const WAIVER_TEMPLATE_ID = process.env.OPENSIGN_WAIVER_TEMPLATE_ID;
 export const CONSENT_TEMPLATE_ID = process.env.OPENSIGN_CONSENT_TEMPLATE_ID;
 
-// Confirmed against docs.opensignlabs.com. The sandbox equivalent for testing is
-// https://sandbox.opensignlabs.com/api/v1.2.
-const OPENSIGN_API_BASE = 'https://app.opensignlabs.com/api/v1.2';
+// Both confirmed against docs.opensignlabs.com ("Available Environments").
+const OPENSIGN_API_BASES = {
+  live: 'https://app.opensignlabs.com/api/v1.2',
+  sandbox: 'https://sandbox.opensignlabs.com/api/v1.2',
+} as const;
+
+/**
+ * OPENSIGN_ENV picks the API: unset or 'live' is live, 'sandbox' is the test API. The
+ * token in OPENSIGN_API_KEY must come from the same one. Any other value throws rather
+ * than falling back to live, so a typo cannot send a real signing request.
+ */
+function getApiBase(): string {
+  const env = process.env.OPENSIGN_ENV?.trim().toLowerCase() || 'live';
+  if (env === 'live' || env === 'sandbox') return OPENSIGN_API_BASES[env];
+  throw new Error("OPENSIGN_ENV must be 'live' or 'sandbox'");
+}
 
 export async function sendDocument(templateId: string, signerEmail: string, signerName: string) {
   if (!openSignApiKey) throw new Error('Missing OPENSIGN_API_KEY');
   if (!templateId) throw new Error('Missing OPENSIGN template ID');
 
-  const res = await fetch(`${OPENSIGN_API_BASE}/createdocument/${encodeURIComponent(templateId)}`, {
+  const res = await fetch(`${getApiBase()}/createdocument/${encodeURIComponent(templateId)}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'x-api-token': openSignApiKey,
     },
-    // TODO(opensign): UNCONFIRMED REQUEST BODY. This is the pre-existing shape, kept
-    // as-is. OpenSign's docs render the createdocument schema client-side and the signer
-    // field names could not be confirmed. Before relying on this, make one curl against
-    // https://sandbox.opensignlabs.com/api/v1.2/createdocument/{template_id} with a real
-    // API token and fix this body (and the response id field the callers read) to match.
+    // TODO(opensign): UNCONFIRMED REQUEST BODY, kept as-is. OpenSign's published schema
+    // (read 2026-12-28) has no body template_id, gives each signer a `role` matching the
+    // template (400 without it), and returns the id as `objectId`. Confirm with one
+    // sandbox call, then fix this body and the id field the send routes read. The steps
+    // are in docs/04_infrastructure.md, "OpenSign sandbox".
     body: JSON.stringify({
       template_id: templateId,
       signers: [

@@ -290,6 +290,8 @@ All stored in Vercel environment variables. Never committed to version control.
 | SLACK_CLIENT_ID | Slack OAuth app client ID |
 | SLACK_CLIENT_SECRET | Slack OAuth app client secret |
 | SLACK_SIGNING_SECRET | Webhook payload verification |
+| OPENSIGN_API_KEY | OpenSign API calls. Sandbox and live tokens are different |
+| OPENSIGN_ENV | Optional. `sandbox` uses OpenSign's test API; unset or `live` uses the live one |
 | OPENSIGN_WEBHOOK_SECRET | OpenSign webhook verification |
 | RESEND_API_KEY | Email sending |
 | GOOGLE_DRIVE_CLIENT_ID | Drive OAuth |

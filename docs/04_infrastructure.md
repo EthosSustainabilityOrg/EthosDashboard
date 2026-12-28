@@ -57,6 +57,28 @@
 - **Flow:** OpenSign embedded in-app (no redirect). Guardian receives email with OTP to sign — no OpenSign account needed.
 - **Parental consent nudge:** Reminder email sendable once per 24 hours from the pending screen
 
+### OpenSign sandbox
+
+`OPENSIGN_ENV=sandbox` points `lib/opensign.ts` at `https://sandbox.opensignlabs.com/api/v1.2`.
+Unset or `live` uses `https://app.opensignlabs.com/api/v1.2`; anything else is refused.
+`OPENSIGN_API_KEY` and both template ids must come from the same environment as this setting.
+Vercel applies a changed variable only to new deployments. Remove it before real members sign:
+a sandbox signature would still mark a waiver or consent Signed in the app.
+
+To confirm the request shape without emailing anyone, create a template in the sandbox with
+one role, then send `POST /createdocument/{template_id}` with the `x-api-token` header and
+`"send_email": false`:
+
+```json
+{
+  "title": "API shape test",
+  "send_email": false,
+  "signers": [{ "role": "<role name in the template>", "name": "Test Signer", "email": "test@example.com" }]
+}
+```
+
+OpenSign's docs say success returns `objectId`, `signurl` and `message`.
+
 ## Google Drive
 
 - **Account:** info@ethossustainability.org
