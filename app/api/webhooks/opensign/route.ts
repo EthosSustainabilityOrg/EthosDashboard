@@ -4,7 +4,13 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
-import { CONSENT_TEMPLATE_ID, sendDocument, verifyOpenSignWebhook } from '@/lib/opensign';
+import {
+  CONSENT_SIGNER_ROLE,
+  CONSENT_TEMPLATE_ID,
+  reportSendFailure,
+  sendDocument,
+  verifyOpenSignWebhook,
+} from '@/lib/opensign';
 import { unlockOnboardingIfApproved } from '@/lib/onboarding';
 import { notify, type NotificationInput } from '@/lib/notifications';
 
@@ -96,22 +102,6 @@ function extractOpenSignDocumentIdFromPayload(payload: unknown): string | null {
   return null;
 }
 
-function extractOpenSignDocumentIdFromResponse(response: unknown): string | null {
-  const responseRecord = asRecord(response);
-  if (!responseRecord) return null;
-
-  // NOTE: the createdocument response shape is unconfirmed (see the TODO in
-  // lib/opensign.ts). objectId is OpenSign's document id in webhook payloads and is
-  // assumed to be the same here.
-  const directId = getStringField(responseRecord, DOCUMENT_ID_KEYS);
-  if (directId) return directId;
-
-  const dataRecord = asRecord(responseRecord.data);
-  if (!dataRecord) return null;
-
-  return getStringField(dataRecord, DOCUMENT_ID_KEYS);
-}
-
 async function findOnboardingByDocumentId(documentId: string): Promise<OnboardingWebhookRow | null> {
   const { data: waiverMatch } = await supabaseAdmin
     .from('onboarding')
@@ -166,14 +156,18 @@ async function sendParentalConsent(onboarding: OnboardingWebhookRow): Promise<vo
 
   if (!signingUser) return;
 
-  const openSignResponse: unknown = await sendDocument(
-    CONSENT_TEMPLATE_ID,
-    signingUser.guardian_email,
-    signingUser.guardian_name
-  );
-
-  const consentDocId = extractOpenSignDocumentIdFromResponse(openSignResponse);
-  if (!consentDocId) return;
+  let consentDocId: string;
+  try {
+    consentDocId = await sendDocument(
+      CONSENT_TEMPLATE_ID,
+      CONSENT_SIGNER_ROLE,
+      signingUser.guardian_email,
+      signingUser.guardian_name
+    );
+  } catch (error) {
+    await reportSendFailure('parental consent', error, onboarding.user_id);
+    throw error;
+  }
 
   await supabaseAdmin
     .from('onboarding')

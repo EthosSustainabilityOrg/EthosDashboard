@@ -225,11 +225,11 @@ Send liability waiver to volunteer via OpenSign.
 { "data": { "waiver_status": "Sent", "waiver_doc_id": "opensign_doc_id" }, "error": null }
 ```
 **Logic:**
-- Creates OpenSign document from waiver template
+- Creates OpenSign document from waiver template, signer role `Volunteer`
 - Sends to user's active_login_email
 - Stores document ID in onboarding.waiver_doc_id
 - Sets waiver_status = Sent
-**Errors:** UNAUTHORIZED, INTEGRATION_ERROR
+**Errors:** UNAUTHORIZED, INTEGRATION_ERROR (message includes OpenSign's error text; also written to system_logs)
 
 ---
 
@@ -242,11 +242,11 @@ Send parental consent form to guardian via OpenSign.
 { "data": { "parental_consent_status": "Sent", "parental_consent_doc_id": "opensign_doc_id" }, "error": null }
 ```
 **Logic:**
-- Creates OpenSign document from parental consent template
+- Creates OpenSign document from parental consent template, signer role `Guardian`
 - Sends to users.guardian_email
 - Stores document ID in onboarding.parental_consent_doc_id
 - Sets parental_consent_status = Sent
-**Errors:** UNAUTHORIZED, INTEGRATION_ERROR
+**Errors:** UNAUTHORIZED, INTEGRATION_ERROR (message includes OpenSign's error text; also written to system_logs)
 
 ---
 

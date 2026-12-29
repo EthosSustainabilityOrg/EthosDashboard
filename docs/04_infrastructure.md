@@ -65,19 +65,25 @@ Unset or `live` uses `https://app.opensignlabs.com/api/v1.2`; anything else is r
 Vercel applies a changed variable only to new deployments. Remove it before real members sign:
 a sandbox signature would still mark a waiver or consent Signed in the app.
 
+The waiver template needs exactly one role named `Volunteer`, and the consent template one
+named `Guardian`. The app sends those names, and OpenSign refuses a request without the
+template's roles.
+
 To confirm the request shape without emailing anyone, create a template in the sandbox with
-one role, then send `POST /createdocument/{template_id}` with the `x-api-token` header and
+one of those roles, then send `POST /createdocument/{template_id}` with the `x-api-token` header and
 `"send_email": false`:
 
 ```json
 {
   "title": "API shape test",
   "send_email": false,
-  "signers": [{ "role": "<role name in the template>", "name": "Test Signer", "email": "test@example.com" }]
+  "signers": [{ "role": "Volunteer", "name": "Test Signer", "email": "test@example.com" }]
 }
 ```
 
-OpenSign's docs say success returns `objectId`, `signurl` and `message`.
+OpenSign's docs say success returns `objectId`, `signurl` and `message`, and a refusal returns
+`error`. The app sends only `signers`, so the title and whether OpenSign emails the signer
+come from the template: leave email sending on in both.
 
 ## Google Drive
 

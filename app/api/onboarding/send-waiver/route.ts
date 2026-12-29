@@ -5,7 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { requireAuth } from '@/lib/api-auth';
-import { sendDocument, WAIVER_TEMPLATE_ID } from '@/lib/opensign';
+import { WAIVER_SIGNER_ROLE, WAIVER_TEMPLATE_ID, reportSendFailure, sendDocument } from '@/lib/opensign';
 import type { ApiResponse } from '@/types/api';
 import type { WaiverStatus } from '@/types/onboarding';
 
@@ -19,37 +19,6 @@ type UserSigningInfo = {
   last_name: string;
   active_login_email: string;
 };
-
-function getStringField(record: Record<string, unknown>, keys: readonly string[]): string | null {
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === 'string' && value.trim().length > 0) {
-      return value;
-    }
-  }
-
-  return null;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object'
-    ? value as Record<string, unknown>
-    : null;
-}
-
-function extractOpenSignDocumentId(response: unknown): string | null {
-  const responseRecord = asRecord(response);
-  if (!responseRecord) return null;
-
-  // NOTE: OpenSign document ID field name must be verified against real OpenSign docs.
-  const directId = getStringField(responseRecord, ['id', 'document_id', 'documentId', 'doc_id']);
-  if (directId) return directId;
-
-  const dataRecord = asRecord(responseRecord.data);
-  if (!dataRecord) return null;
-
-  return getStringField(dataRecord, ['id', 'document_id', 'documentId', 'doc_id']);
-}
 
 export async function POST(req: NextRequest): Promise<NextResponse<ApiResponse<SendWaiverResponse>>> {
   try {
@@ -78,25 +47,18 @@ export async function POST(req: NextRequest): Promise<NextResponse<ApiResponse<S
 
     const signerName = `${signingUser.first_name} ${signingUser.last_name}`.trim();
 
-    let waiverDocId: string | null = null;
+    let waiverDocId: string;
     try {
-      const openSignResponse: unknown = await sendDocument(
+      waiverDocId = await sendDocument(
         WAIVER_TEMPLATE_ID,
+        WAIVER_SIGNER_ROLE,
         signingUser.active_login_email,
         signerName
       );
-
-      waiverDocId = extractOpenSignDocumentId(openSignResponse);
-    } catch {
+    } catch (error) {
+      const message = await reportSendFailure('waiver', error, auth.userId);
       return NextResponse.json(
-        { data: null, error: { code: 'INTEGRATION_ERROR', message: 'OpenSign waiver send failed' } },
-        { status: 502 }
-      );
-    }
-
-    if (!waiverDocId) {
-      return NextResponse.json(
-        { data: null, error: { code: 'INTEGRATION_ERROR', message: 'OpenSign response did not include a document ID' } },
+        { data: null, error: { code: 'INTEGRATION_ERROR', message } },
         { status: 502 }
       );
     }

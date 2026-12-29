@@ -1460,6 +1460,44 @@ Gautham's answers to the last two questions, applied.
 
 ---
 
+## 2026-12-29 — OpenSign send fixes
+
+Supersedes the request-body and extractor items left open on 2026-12-28.
+
+### What changed
+
+- `lib/opensign.ts`: the createdocument body is now `{ signers: [{ role, email, name }] }`,
+  with role `Volunteer` for the waiver and `Guardian` for consent. The body `template_id`,
+  which is not in OpenSign's schema, is gone. `sendDocument` returns the `objectId` itself,
+  so the three copies of the response extractor (both send routes and the webhook) are gone.
+- A failed send writes a `Document Send Failed` row to `system_logs` with the HTTP status and
+  OpenSign's `error` text, and the send routes' 502 message includes that text. A missing key
+  or a network failure is detailed in the log only. The webhook's consent send logs the same
+  way and still fails the delivery, as before. A 200 with no document id now also fails it.
+- `tests/opensign.test.mjs`, run by `scripts/check.mjs`. Node's own test runner, no packages.
+
+### What was verified
+
+- The schema was read from OpenSign's published v1.2 page "Create Document from Template".
+- `node scripts/check.mjs` passes, including the mocked tests through both send routes and
+  the webhook. CLAUDE.md auth grep: zero hits.
+- **No request was sent to OpenSign**, and nothing ran against the live database.
+
+### What is still open
+
+- One sandbox call once the templates exist, to confirm: the role names match the templates;
+  the reply has a top-level `objectId`, and webhooks carry the same id; a refusal really
+  comes back as `{ "error": "..." }`; and OpenSign emails the signer (the app leaves
+  `send_email` to the template).
+- **Nothing calls `POST /api/onboarding/send-waiver`.** The spec says it is sent when
+  orientation completes, but neither `orientation-progress` nor any component does it, so
+  the waiver, and the consent that follows it, never go out. Not changed here.
+- If the consent send fails in the webhook, a repeat delivery does not retry it, because the
+  waiver is already Signed. `POST /api/onboarding/send-parental-consent` would, but nothing
+  calls that either.
+
+---
+
 ## Known remaining issues
 
 - ✅ Project delete implemented 2026-10-04, conditional, and specified at `13_api_spec_part1.md:419` — see "Needs Decision"
@@ -1471,7 +1509,7 @@ Gautham's answers to the last two questions, applied.
 - Notification delivery wired 2026-12-16 (`cdcf3b0`, `e00fc20`, `3859dd2`, pushed 2026-12-17). `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` are set in Vercel as of 2026-12-22, but no email is delivered until the domain is verified in Resend, and no Slack DM until Slack OAuth populates `slack_user_id`. Exceptions: the OpenSign webhook and resend-parental-consent (see the 2026-12-16 section). Not runtime-tested
 - Notification opt-outs, announcement card and announcement fan-out 2026-12-16 (`cb4dcb3` to `6159621`, pushed 2026-12-17). Migration 030 applied 2026-12-22. Not runtime-tested
 - ✅ Announcements sync skips thread replies and channel notices, 2026-12-16 (`26ecf3a`). Rows synced before that are untouched
-- ✅ OpenSign header, endpoint, auth, `objectId` and event gate fixed 2026-12-17 (`bd2f728`). The createdocument request body is still unconfirmed (TODO in `lib/opensign.ts`)
+- ✅ OpenSign header, endpoint, auth, `objectId` and event gate fixed 2026-12-17 (`bd2f728`). The request body, signer roles and error text were fixed 2026-12-29 from OpenSign's published schema; not yet confirmed by a real call
 - ✅ Kanban drag-and-drop on both boards, and My Work limited to the user's own tasks, 2026-12-27 (`0aa9efb`, `d0932bc`). See the 2026-12-27 section
 - `types/supabase-ssr.d.ts` shim still present (real package installed on Vercel, shim only affects local dev)
 - The API auth consolidation is unverified at runtime — typecheck and inspection only. A Board/Lead/Member click-through of the live deployment is owed
@@ -1483,7 +1521,7 @@ Gautham's answers to the last two questions, applied.
 1. Chapter model decisions. **Decided 2026-10-12:** Board approves every role request (open decision 2). **Decided 2026-10-18:** open decision 4. Every chapter may fundraise for its own budget, report-only and shown on the dashboard; HQ money needs Board approval via a fund request; events always need HQ approval. So `Standalone` is a label with no behavioural branch. Adds an undesigned per-chapter budget ledger to Phase 3. **Decided 2026-10-29:** all remaining open decisions (1, 3, 5, 6, 7): activities get their own table; the 3-project cap stays on projects only; terms expire automatically; Chapter Head is its own seat above President (may be the same person), and acts when the President seat is empty, then the VP; no dues for any member; the President verifies membership. The plan's officer model was reworked to match (Chapter Head seat replaces the `is_chapter_lead` flag; `ended_at` added). **Decided 2026-11-03:** officer terms end on the first June 30 after approval, org-wide, "for now". No chapter-model decisions remain open. Phase 1 can start
    - OpenSign fix started 2026-10-12, no code changed. Confirmed against docs.opensignlabs.com: base URL `https://app.opensignlabs.com/api/v1.2`, `x-api-token` header, `POST /createdocument/:template_id`, webhook header `x-webhook-signature` (HMAC-SHA256 hex), events `created`/`viewed`/`signed`/`completed`/`declined`, payload carries `objectId`. **Not confirmed:** the createdocument request body (signer/role fields) and its response field names; the public docs page leaves both blank. Get them from the Debug UI or a sandbox call before writing the client
 2. Resend setup: verify `ethossustainability.org` in Resend through DNS (see Needs Decision). `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` are set in Vercel (Production and Preview) as of 2026-12-22; there is no fallback sender. The client in `lib/resend.ts` is already correct against the real API, and as of 2026-12-16 every notification path except the two noted exceptions is routed through `lib/notifications.ts`, so this is setup only. After the domain is verified, check for `Email` rows with `status = 'Sent'` in `notifications`
-3. ✅ OpenSign code corrections and event gate, 2026-12-17 (`bd2f728`). Still owed: one curl against `https://sandbox.opensignlabs.com/api/v1.2/createdocument/{template_id}` once an OpenSign API token exists, to confirm the request body and the response id field; then fix `lib/opensign.ts` and the two send routes' extractors to match. See the 2026-12-17 OpenSign section
+3. ✅ OpenSign code corrections and event gate, 2026-12-17 (`bd2f728`). Still owed: one curl against `https://sandbox.opensignlabs.com/api/v1.2/createdocument/{template_id}` once an OpenSign API token exists, to confirm the published schema the code follows since 2026-12-29. See the 2026-12-29 OpenSign section
 4. ✅ Privacy Policy and Terms routes, 2026-12-17 (`1771230`), placeholder content only. **The text still needs a qualified human**; see the 2026-12-17 legal section
 5. ✅ Responsive pass, 2026-12-17 (`8f7289a`). Every dashboard page rendered at 375 as Board, Member and Lead, and the changed pages at 768 and 1280, against a local fake backend. Still owed: a click-through on a real phone, plus modals and the onboarding pages (My Work's Kanban was checked at 375 on 2026-12-27; the project board's was not). See the 2026-12-17 responsive section
 6. Runtime verification as Member and Lead. Everything so far is Board-only plus typecheck, and all three recurring bug classes in this repo are invisible to the compiler
@@ -1493,7 +1531,7 @@ Gautham's answers to the last two questions, applied.
 
 - Set `org_settings.slack_invite_link` in Supabase
 - Set `org_settings.slack_announcements_channel_id` in Supabase
-- Create OpenSign document templates
+- Create OpenSign document templates: the waiver with one role named `Volunteer`, the consent with one named `Guardian`
 - OpenSign sandbox testing: set `OPENSIGN_ENV` to `sandbox` in Vercel and redeploy. Remove it before going live
 - Set `OPENSIGN_WAIVER_TEMPLATE_ID` env var in Vercel
 - Set `OPENSIGN_CONSENT_TEMPLATE_ID` env var in Vercel

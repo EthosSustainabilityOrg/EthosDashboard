@@ -5,7 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { requireAuth } from '@/lib/api-auth';
-import { CONSENT_TEMPLATE_ID, sendDocument } from '@/lib/opensign';
+import { CONSENT_SIGNER_ROLE, CONSENT_TEMPLATE_ID, reportSendFailure, sendDocument } from '@/lib/opensign';
 import type { ApiResponse } from '@/types/api';
 import type { WaiverStatus } from '@/types/onboarding';
 
@@ -18,33 +18,6 @@ type GuardianSigningInfo = {
   guardian_name: string;
   guardian_email: string;
 };
-
-function getStringField(record: Record<string, unknown>, keys: readonly string[]): string | null {
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === 'string' && value.trim().length > 0) return value;
-  }
-
-  return null;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' ? value as Record<string, unknown> : null;
-}
-
-function extractOpenSignDocumentId(response: unknown): string | null {
-  const responseRecord = asRecord(response);
-  if (!responseRecord) return null;
-
-  // NOTE: OpenSign document ID field name must be verified against real OpenSign docs.
-  const directId = getStringField(responseRecord, ['id', 'document_id', 'documentId', 'doc_id']);
-  if (directId) return directId;
-
-  const dataRecord = asRecord(responseRecord.data);
-  if (!dataRecord) return null;
-
-  return getStringField(dataRecord, ['id', 'document_id', 'documentId', 'doc_id']);
-}
 
 export async function POST(req: NextRequest): Promise<NextResponse<ApiResponse<SendParentalConsentResponse>>> {
   try {
@@ -71,25 +44,18 @@ export async function POST(req: NextRequest): Promise<NextResponse<ApiResponse<S
       );
     }
 
-    let consentDocId: string | null = null;
+    let consentDocId: string;
     try {
-      const openSignResponse: unknown = await sendDocument(
+      consentDocId = await sendDocument(
         CONSENT_TEMPLATE_ID,
+        CONSENT_SIGNER_ROLE,
         signingUser.guardian_email,
         signingUser.guardian_name
       );
-
-      consentDocId = extractOpenSignDocumentId(openSignResponse);
-    } catch {
+    } catch (error) {
+      const message = await reportSendFailure('parental consent', error, auth.userId);
       return NextResponse.json(
-        { data: null, error: { code: 'INTEGRATION_ERROR', message: 'OpenSign parental consent send failed' } },
-        { status: 502 }
-      );
-    }
-
-    if (!consentDocId) {
-      return NextResponse.json(
-        { data: null, error: { code: 'INTEGRATION_ERROR', message: 'OpenSign response did not include a document ID' } },
+        { data: null, error: { code: 'INTEGRATION_ERROR', message } },
         { status: 502 }
       );
     }

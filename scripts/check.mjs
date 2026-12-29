@@ -1,6 +1,6 @@
 /**
  * scripts/check.mjs
- * The project check: route types, then TypeScript and ESLint side by side.
+ * The project check: route types, then TypeScript, ESLint and the tests side by side.
  * Run with `node scripts/check.mjs` (or `npm run check`). Calls each tool's JS entry
  * point in node_modules, so it needs no npm, no .bin shims and no network.
  * Exits 1 if any step fails.
@@ -36,6 +36,7 @@ const typegen = await run('next typegen', ['node_modules/next/dist/bin/next', 't
 const rest = await Promise.all([
   run('typecheck', ['node_modules/typescript/lib/tsc.js', '--noEmit']),
   run('eslint', ['node_modules/eslint/bin/eslint.js', '.']),
+  run('tests', ['--test', 'tests/opensign.test.mjs']),
 ]);
 
 const passed = typegen && rest.every(Boolean);
