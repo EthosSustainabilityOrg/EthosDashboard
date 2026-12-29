@@ -207,6 +207,7 @@ Each card shows:
 
 #### Actions
 - "Mark Resolved" button on each unresolved log
+- "Resend consent" button on unresolved "Parental Consent Send Failed" logs. Sending it resolves the log
 - Tapping error message expands full error detail
 
 #### Logic

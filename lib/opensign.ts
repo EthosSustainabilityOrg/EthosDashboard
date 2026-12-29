@@ -4,6 +4,7 @@
  */
 import crypto from 'crypto';
 import { supabaseAdmin } from '@/lib/supabase-admin';
+import { CONSENT_SEND_FAILED } from '@/types/system-logs';
 
 const webhookSecret = process.env.OPENSIGN_WEBHOOK_SECRET;
 const openSignApiKey = process.env.OPENSIGN_API_KEY;
@@ -46,6 +47,7 @@ export class OpenSignApiError extends Error {
 }
 
 const MAX_ERROR_TEXT = 300;
+const SEND_TIMEOUT_MS = 15_000;
 
 function getText(record: Record<string, unknown>, key: string): string | null {
   const value = record[key];
@@ -88,6 +90,7 @@ export async function sendDocument(
     body: JSON.stringify({
       signers: [{ role: signerRole, email: signerEmail, name: signerName }],
     }),
+    signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
   });
 
   const reply = await readReply(res);
@@ -122,7 +125,7 @@ export async function reportSendFailure(
 
   await supabaseAdmin.from('system_logs').insert({
     integration: 'OpenSign',
-    error_type: 'Document Send Failed',
+    error_type: document === 'waiver' ? 'Waiver Send Failed' : CONSENT_SEND_FAILED,
     error_message: `${summary}${fromOpenSign ? ` (HTTP ${error.status})` : ''}: ${detail}`,
     affected_user_id: userId,
     resolved: false,

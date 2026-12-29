@@ -7,6 +7,7 @@ import type { BoardSystemLog } from '@/components/board/SystemLogsPanel';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { formatDate } from '@/lib/format-date';
+import { CONSENT_SEND_FAILED } from '@/types/system-logs';
 
 type SystemLogCardProps = {
   log: BoardSystemLog;
@@ -32,6 +33,7 @@ export function SystemLogCard({ log, onResolve }: SystemLogCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isResending, setIsResending] = useState(false);
 
   const supabase = useMemo(
     () =>
@@ -75,6 +77,33 @@ export function SystemLogCard({ log, onResolve }: SystemLogCardProps) {
 
     onResolve(log.log_id);
   }
+
+  async function handleResendConsent() {
+    setIsResending(true);
+    setError(null);
+
+    try {
+      const response = await fetch(`/api/system-logs/${log.log_id}/resend-consent`, {
+        method: 'POST',
+        headers: await getAuthHeaders(),
+      });
+      const body = (await response.json()) as ResolveResponse;
+
+      if (!response.ok || body.error) {
+        setError(body.error?.message ?? 'Unable to resend consent.');
+        return;
+      }
+
+      // The API resolves the log once the consent form is sent.
+      onResolve(log.log_id);
+    } catch {
+      setError('Unable to resend consent.');
+    } finally {
+      setIsResending(false);
+    }
+  }
+
+  const canResendConsent = log.error_type === CONSENT_SEND_FAILED && log.affected_user_id !== null;
 
   return (
     <article className="rounded-xl border border-sand bg-cream p-5">
@@ -123,9 +152,16 @@ export function SystemLogCard({ log, onResolve }: SystemLogCardProps) {
         </div>
 
         {!log.resolved ? (
-          <Button variant="ghost" size="sm" onClick={handleResolve} disabled={isSaving}>
-            {isSaving ? 'Resolving...' : 'Mark Resolved'}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {canResendConsent ? (
+              <Button size="sm" onClick={handleResendConsent} disabled={isResending || isSaving}>
+                {isResending ? 'Sending...' : 'Resend consent'}
+              </Button>
+            ) : null}
+            <Button variant="ghost" size="sm" onClick={handleResolve} disabled={isSaving || isResending}>
+              {isSaving ? 'Resolving...' : 'Mark Resolved'}
+            </Button>
+          </div>
         ) : null}
       </div>
     </article>

@@ -210,7 +210,7 @@ Valid chapter values: welcome, safety, how_we_work, faqs
 **Response:** Updated onboarding object
 **Logic:**
 - Updates orientation_progress JSON field
-- If all four chapters = true: sets orientation_completed_at = now
+- If all four chapters = true: sets orientation_completed_at = now, and sends the waiver if waiver_status = Not Started (as send-waiver does, at most once). A failed send is logged to system_logs and does not fail this request; marking a chapter complete again retries it
 - Sets orientation_started_at on first call if not already set
 **Errors:** UNAUTHORIZED, VALIDATION_ERROR (invalid chapter name)
 
@@ -880,6 +880,23 @@ Get system error logs. Board only.
 Mark a log as resolved. Board only.
 **Auth:** Required. Board only.
 **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND
+
+---
+
+### POST /api/system-logs/:log_id/resend-consent
+Resend a parental consent form whose OpenSign send failed. Board only.
+**Auth:** Required. Board only.
+**Request body:** none
+**Response:**
+```json
+{ "data": { "parental_consent_status": "Sent" }, "error": null }
+```
+**Logic:**
+- The log must be a `Parental Consent Send Failed` log with an affected user
+- Only sends if waiver_status = Signed and parental_consent_status = Not Started
+- Sends to users.guardian_email, stores the document ID, sets parental_consent_status = Sent
+- Marks the log resolved. A failed resend writes a new log
+**Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT (already sent, or waiver not signed), INTEGRATION_ERROR
 
 ---
 

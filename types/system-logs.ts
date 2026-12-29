@@ -19,6 +19,11 @@ export type IntegrationType =
   | 'Resend'
   | 'GoogleDrive';
 
+/**
+ * error_type of a failed parental consent send. The Board can resend from these logs.
+ */
+export const CONSENT_SEND_FAILED = 'Parental Consent Send Failed';
+
 // ── SystemLog ───────────────────────────────────────────────────────────────
 
 /**

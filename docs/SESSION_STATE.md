@@ -1489,12 +1489,44 @@ Supersedes the request-body and extractor items left open on 2026-12-28.
   the reply has a top-level `objectId`, and webhooks carry the same id; a refusal really
   comes back as `{ "error": "..." }`; and OpenSign emails the signer (the app leaves
   `send_email` to the template).
-- **Nothing calls `POST /api/onboarding/send-waiver`.** The spec says it is sent when
-  orientation completes, but neither `orientation-progress` nor any component does it, so
-  the waiver, and the consent that follows it, never go out. Not changed here.
-- If the consent send fails in the webhook, a repeat delivery does not retry it, because the
-  waiver is already Signed. `POST /api/onboarding/send-parental-consent` would, but nothing
-  calls that either.
+- ✅ The waiver was never sent, and a failed consent send had no retry. Both built the same
+  day; see the next section.
+
+---
+
+## 2026-12-29 — Automatic waiver send, Board consent resend
+
+Gautham approved both on 2026-12-29.
+
+### What changed
+
+- `PATCH /api/onboarding/orientation-progress` sends the waiver when all four chapters are
+  complete and the waiver is Not Started. A failed send is logged as `Waiver Send Failed` and
+  does not fail the request; marking a chapter complete again retries it.
+- New Board-only `POST /api/system-logs/:log_id/resend-consent`, and a "Resend consent" button
+  on unresolved `Parental Consent Send Failed` logs. It needs a signed waiver and consent Not
+  Started, and resolves the log once sent. Spec and chunk 5 doc updated.
+- `lib/onboarding-documents.ts` holds both sends. Each claims the row (Not Started to Sent)
+  before calling OpenSign, so simultaneous requests send one email, and undoes it on failure.
+- `lib/opensign.ts`: separate log types for waiver and consent, and a 15-second timeout.
+
+### What was verified
+
+- `node scripts/check.mjs` passes, with mocked tests for both flows: double submit, retry
+  after failure, each role, and each refused state. CLAUDE.md auth grep: zero hits.
+- In a browser at desktop and 375px, on a temporary page with made-up logs: the button shows
+  only on the consent log, and a signed-out click gets the route's 401 shown on the card.
+  A signed-in Board click has only been tested through the mocked route.
+- **No request was sent to OpenSign**, and nothing ran against the live database.
+
+### What is still open
+
+- The sandbox call in the section above. Hold the fork sync until it works: with no templates
+  configured, every member who finishes orientation adds a `Waiver Send Failed` log.
+- The Training page uses the same route, so a member who was set up by hand with no waiver
+  gets one if they mark a chapter again with all four complete.
+- If a send times out after OpenSign accepted it, a retry emails a second document. Only the
+  newer one is tracked.
 
 ---
 

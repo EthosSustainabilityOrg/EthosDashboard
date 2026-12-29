@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { requireAuth } from '@/lib/api-auth';
 import { unlockOnboardingIfApproved } from '@/lib/onboarding';
+import { sendWaiver } from '@/lib/onboarding-documents';
 import type { ApiResponse } from '@/types/api';
 import type { Onboarding, OrientationProgress } from '@/types/onboarding';
 
@@ -191,6 +192,16 @@ export async function PATCH(req: NextRequest): Promise<NextResponse<ApiResponse<
 
     if (preReviewComplete) {
       await unlockOnboardingIfApproved(onboarding.user_id, 'Supabase');
+    }
+
+    // Finishing orientation sends the waiver. A failure is logged for the Board and does
+    // not fail this request, because the progress above is already saved.
+    if (allChaptersCompleted(updatedProgress) && updatedOnboarding.waiver_status === 'Not Started') {
+      const waiver = await sendWaiver(auth.userId);
+      if (waiver.outcome === 'sent') {
+        updatedOnboarding.waiver_status = 'Sent';
+        updatedOnboarding.waiver_doc_id = waiver.documentId;
+      }
     }
 
     return NextResponse.json({
