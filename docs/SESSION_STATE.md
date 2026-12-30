@@ -1273,10 +1273,10 @@ flagged elements are deliberate `truncate` text and long values inside inputs.
 - **Not checked on a real phone or a real account.** The fake's data has the right
   shape, but it is not production data, and Safari on iOS was not used (headless
   Chrome only). A short click-through on a phone as Member is still worth doing.
-- Member and Lead could not open `projects/[id]`: the fixture project is not visible to
+- ✅ Checked 2026-12-30. Member and Lead could not open `projects/[id]`: the fixture project is not visible to
   them, so they redirect. That page was checked as Board only, and its Member-only
   pieces (the Flag button, for example) were not rendered.
-- Not opened: modals and sheets (Add File, Add Donation, task detail, confirm dialogs),
+- ✅ Checked 2026-12-30. Not opened in this pass: modals and sheets (Add File, Add Donation, task detail, confirm dialogs),
   the Kanban views, the Files and Updates tabs on a project, and every `(onboarding)`
   page apart from the checklist checked in the legal task.
 - Narrow but readable, left as-is: home "My tasks" rows wrap three words to a line at
@@ -1530,6 +1530,51 @@ Gautham approved both on 2026-12-29.
 
 ---
 
+## 2026-12-30 — Responsive pass, remaining views
+
+**Hold the fork sync at `88ae809` or earlier.** Commit `71316d5` (automatic waiver send) must
+not reach the fork until the OpenSign templates exist. The two commits below sit on top of
+it, so syncing `main` to get them would bring it along.
+
+Finished what the 2026-12-17 pass left: dialogs and sheets, both kanban boards, the
+onboarding pages, and `projects/[id]` as Member and Lead. Layout and CSS only.
+
+### What changed
+
+Project views and sheets (`c3514ea`):
+- `app/globals.css`: `break-words` on `body`, so a pasted link wraps instead of pushing the
+  page sideways. Before, the Updates tab was 565px wide at 375, and a task titled with a
+  link made its sheet 1004px wide at both widths.
+- `TaskBoard.tsx`: kanban columns can shrink. They were 584px wide in a 311px space at 375,
+  and a long title spilled into the next column at 1280.
+- `ProjectHeader.tsx`: tabs stay on one line at 375; the Tasks count dropped under its label.
+- `TaskDetailSheet.tsx`, `ChangeRoleSheet.tsx`: room at the bottom of the sheet for the open
+  status and role lists, which were cut off (74px and 30px).
+- `AwardBadgeSheet.tsx`: the radio dot no longer squashes. `ProjectUpdatesTab.tsx`: the date
+  keeps its width beside a long name.
+
+Onboarding (`ca32a44`), all at phone width:
+- Checklist buttons sit under their label; "Connect Slack account" had 51px. Orientation
+  buttons are full width. Application step labels no longer overlap. Side padding is smaller.
+- `StatusDot.tsx` no longer shrinks.
+
+### What was verified
+
+- `node scripts/check.mjs` passes.
+- Headless Chrome against a local fake Supabase with made-up data, at 375 and 1280: 100 views
+  per width, covering each view as every one of Board, Lead and Member that can open it, plus
+  the pre-approval states for onboarding. Same three measurements as 2026-12-17, plus clipped
+  lists and squeezed text. Before the fix it reported the defects above; after it, none.
+- The changed views, and a sample of the rest, were also looked at by eye.
+
+### What is still open
+
+- Not checked: a real phone, Safari on iOS, touch dragging on a device, or a real account.
+- Noticed, not done: the "X" close buttons in sheets are small touch targets; "Export CSV" on
+  Fundraising wraps to two lines at 375.
+
+---
+
 ## Known remaining issues
 
 - ✅ Project delete implemented 2026-10-04, conditional, and specified at `13_api_spec_part1.md:419` — see "Needs Decision"
@@ -1550,12 +1595,15 @@ Gautham approved both on 2026-12-29.
 
 ## Next priorities
 
+**Do not sync the fork past `88ae809` until the OpenSign templates exist.** `71316d5` sends the
+waiver automatically, and without templates every send fails. See the 2026-12-29 section.
+
 1. Chapter model decisions. **Decided 2026-10-12:** Board approves every role request (open decision 2). **Decided 2026-10-18:** open decision 4. Every chapter may fundraise for its own budget, report-only and shown on the dashboard; HQ money needs Board approval via a fund request; events always need HQ approval. So `Standalone` is a label with no behavioural branch. Adds an undesigned per-chapter budget ledger to Phase 3. **Decided 2026-10-29:** all remaining open decisions (1, 3, 5, 6, 7): activities get their own table; the 3-project cap stays on projects only; terms expire automatically; Chapter Head is its own seat above President (may be the same person), and acts when the President seat is empty, then the VP; no dues for any member; the President verifies membership. The plan's officer model was reworked to match (Chapter Head seat replaces the `is_chapter_lead` flag; `ended_at` added). **Decided 2026-11-03:** officer terms end on the first June 30 after approval, org-wide, "for now". No chapter-model decisions remain open. Phase 1 can start
    - OpenSign fix started 2026-10-12, no code changed. Confirmed against docs.opensignlabs.com: base URL `https://app.opensignlabs.com/api/v1.2`, `x-api-token` header, `POST /createdocument/:template_id`, webhook header `x-webhook-signature` (HMAC-SHA256 hex), events `created`/`viewed`/`signed`/`completed`/`declined`, payload carries `objectId`. **Not confirmed:** the createdocument request body (signer/role fields) and its response field names; the public docs page leaves both blank. Get them from the Debug UI or a sandbox call before writing the client
 2. Resend setup: verify `ethossustainability.org` in Resend through DNS (see Needs Decision). `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` are set in Vercel (Production and Preview) as of 2026-12-22; there is no fallback sender. The client in `lib/resend.ts` is already correct against the real API, and as of 2026-12-16 every notification path except the two noted exceptions is routed through `lib/notifications.ts`, so this is setup only. After the domain is verified, check for `Email` rows with `status = 'Sent'` in `notifications`
 3. ✅ OpenSign code corrections and event gate, 2026-12-17 (`bd2f728`). Still owed: one curl against `https://sandbox.opensignlabs.com/api/v1.2/createdocument/{template_id}` once an OpenSign API token exists, to confirm the published schema the code follows since 2026-12-29. See the 2026-12-29 OpenSign section
 4. ✅ Privacy Policy and Terms routes, 2026-12-17 (`1771230`), placeholder content only. **The text still needs a qualified human**; see the 2026-12-17 legal section
-5. ✅ Responsive pass, 2026-12-17 (`8f7289a`). Every dashboard page rendered at 375 as Board, Member and Lead, and the changed pages at 768 and 1280, against a local fake backend. Still owed: a click-through on a real phone, plus modals and the onboarding pages (My Work's Kanban was checked at 375 on 2026-12-27; the project board's was not). See the 2026-12-17 responsive section
+5. ✅ Responsive pass, 2026-12-17 (`8f7289a`). Every dashboard page rendered at 375 as Board, Member and Lead, and the changed pages at 768 and 1280, against a local fake backend. Modals, kanban boards, onboarding and the project page as Member and Lead followed 2026-12-30 (`c3514ea`, `ca32a44`). Still owed: a click-through on a real phone. See the two responsive sections
 6. Runtime verification as Member and Lead. Everything so far is Board-only plus typecheck, and all three recurring bug classes in this repo are invisible to the compiler
 7. Test full onboarding flow end to end
 
