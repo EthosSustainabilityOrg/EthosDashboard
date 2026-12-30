@@ -155,7 +155,7 @@ export function ApplicationForm({
   }
 
   return (
-    <div className="rounded-xl border border-sand bg-cream p-6">
+    <div className="rounded-xl border border-sand bg-cream p-4 sm:p-6">
       <div className="mb-8">
         <div className="h-2 rounded-full bg-sand">
           <div
@@ -167,7 +167,7 @@ export function ApplicationForm({
           className={
             maxSteps === 2
               ? 'mt-3 grid grid-cols-2 gap-2 text-xs font-semibold text-warm-gray'
-              : 'mt-3 grid grid-cols-4 gap-2 text-xs font-semibold text-warm-gray'
+              : 'mt-3 flex justify-between gap-2 text-xs sm:grid sm:grid-cols-4 font-semibold text-warm-gray'
           }
         >
           {steps.map((step, index) => (

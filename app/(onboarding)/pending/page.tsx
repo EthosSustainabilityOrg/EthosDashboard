@@ -99,7 +99,7 @@ export default async function PendingPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-8 py-10">
+    <div className="mx-auto w-full max-w-3xl px-4 sm:px-8 py-10">
       <OnboardingChecklist onboarding={onboardingBody.data} />
     </div>
   );

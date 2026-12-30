@@ -71,7 +71,7 @@ export default async function ApplyPage({ params }: ApplyPageProps) {
     .single();
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-8 py-10">
+    <div className="mx-auto w-full max-w-4xl px-4 sm:px-8 py-10">
       <header className="mb-8">
         <p className="text-sm font-semibold text-warm-gray">Project application</p>
         <h1 className="mt-2 text-3xl font-bold text-espresso">{projectBody.data.name}</h1>

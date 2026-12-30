@@ -180,7 +180,7 @@ export function OnboardingChecklist({ onboarding }: OnboardingChecklistProps) {
         {steps.map((step, index) => (
           <div
             key={step.label}
-            className={`flex items-center gap-4 border-b border-sand px-5 py-4 last:border-b-0 ${
+            className={`flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-sand px-5 py-4 last:border-b-0 sm:flex-nowrap ${
               step.status === 'locked' ? 'opacity-50' : ''
             }`}
           >
@@ -196,7 +196,10 @@ export function OnboardingChecklist({ onboarding }: OnboardingChecklistProps) {
             {step.status === 'done' ? (
               <span className="text-sm font-semibold text-green-600">Done</span>
             ) : null}
-            {step.action}
+            {step.action ? (
+              // On phones the action sits under the label, lined up with its text.
+              <div className="basis-full pl-6.5 sm:basis-auto sm:pl-0">{step.action}</div>
+            ) : null}
           </div>
         ))}
       </section>

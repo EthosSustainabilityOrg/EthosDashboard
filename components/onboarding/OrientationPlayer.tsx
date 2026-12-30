@@ -137,7 +137,7 @@ export function OrientationPlayer({ initialProgress }: OrientationPlayerProps) {
           <h2 className="text-xl font-semibold text-warm-gray">{active.title}</h2>
         </div>
 
-        <div className="mt-5 flex items-center justify-between gap-4">
+        <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="font-semibold text-espresso">{active.title}</h3>
             <p className="mt-1 text-sm text-warm-gray">
@@ -148,12 +148,12 @@ export function OrientationPlayer({ initialProgress }: OrientationPlayerProps) {
           {completedAll ? (
             <Link
               href="/pending"
-              className="inline-flex h-11 items-center justify-center rounded-md bg-peach px-4 text-sm font-semibold text-espresso transition hover:bg-peach-light"
+              className="inline-flex h-11 shrink-0 items-center justify-center rounded-md bg-peach px-4 text-sm font-semibold text-espresso transition hover:bg-peach-light"
             >
               Return to checklist
             </Link>
           ) : (
-            <Button onClick={markComplete} disabled={isSaving || progress[active.key]}>
+            <Button className="shrink-0" onClick={markComplete} disabled={isSaving || progress[active.key]}>
               {progress[active.key] ? 'Completed' : isSaving ? 'Saving...' : 'Mark as complete'}
             </Button>
           )}

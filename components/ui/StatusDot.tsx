@@ -11,7 +11,7 @@ const statusClasses = {
 export function StatusDot({ status }: StatusDotProps) {
   return (
     <span
-      className={`inline-block h-2.5 w-2.5 rounded-full ${statusClasses[status]}`}
+      className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${statusClasses[status]}`}
       aria-hidden="true"
     />
   );
