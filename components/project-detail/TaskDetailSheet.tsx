@@ -118,10 +118,15 @@ export function TaskDetailSheet({
         onClick={onClose}
       />
 
-      <section className="fixed bottom-0 left-0 right-0 z-50 max-h-[80vh] overflow-y-auto rounded-t-2xl bg-cream p-6 shadow-lg">
+      {/* The extra bottom padding leaves room for the open status list. */}
+      <section
+        className={`fixed bottom-0 left-0 right-0 z-50 max-h-[80vh] overflow-y-auto rounded-t-2xl bg-cream p-6 shadow-lg ${
+          canUpdateStatus && !memberBlocked ? 'pb-26' : ''
+        }`}
+      >
         <div className="mx-auto max-w-3xl">
           <div className="mb-5 flex items-start justify-between gap-4">
-            <h2 className="text-2xl font-bold text-espresso">{task.title}</h2>
+            <h2 className="min-w-0 text-2xl font-bold text-espresso">{task.title}</h2>
             <Button variant="ghost" onClick={onClose}>
               Close
             </Button>

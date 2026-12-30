@@ -45,8 +45,8 @@ export function ProjectUpdatesTab({ updates, slackChannelId }: ProjectUpdatesTab
             {sortedUpdates.map((update) => (
               <article key={update.update_id}>
                 <div className="flex items-baseline justify-between gap-4">
-                  <h2 className="font-medium text-espresso">{update.posted_by_slack_user}</h2>
-                  <time className="text-xs text-warm-gray">{formatTimestamp(update.posted_at)}</time>
+                  <h2 className="min-w-0 font-medium text-espresso">{update.posted_by_slack_user}</h2>
+                  <time className="shrink-0 text-xs text-warm-gray">{formatTimestamp(update.posted_at)}</time>
                 </div>
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-warm-gray">
                   {update.content}

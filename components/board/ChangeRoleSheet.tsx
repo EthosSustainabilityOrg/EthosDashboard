@@ -95,7 +95,8 @@ export function ChangeRoleSheet({ member, onClose, onRoleChanged }: ChangeRoleSh
         className="fixed inset-0 z-40 bg-espresso/20"
         onClick={onClose}
       />
-      <section className="fixed bottom-0 left-0 right-0 z-50 max-h-[80vh] overflow-y-auto rounded-t-2xl bg-cream p-6 shadow-lg">
+      {/* The extra bottom padding leaves room for the open role list. */}
+      <section className="fixed bottom-0 left-0 right-0 z-50 max-h-[80vh] overflow-y-auto rounded-t-2xl bg-cream p-6 pb-14 shadow-lg">
         <div className="mx-auto max-w-xl">
           <div className="mb-6 flex items-start justify-between gap-4">
             <div>

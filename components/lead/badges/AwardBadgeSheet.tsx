@@ -181,7 +181,7 @@ export function AwardBadgeSheet({
                     onClick={() => setSelectedBadgeId(badge.badge_id)}
                   >
                     <span
-                      className={`mt-1 h-4 w-4 rounded-full border ${
+                      className={`mt-1 h-4 w-4 shrink-0 rounded-full border ${
                         isSelected ? 'border-espresso bg-peach' : 'border-sand bg-cream'
                       }`}
                     />

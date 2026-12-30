@@ -113,7 +113,7 @@ function BoardColumn({
   return (
     <section
       ref={setNodeRef}
-      className={`min-h-96 rounded-xl border p-4 transition ${
+      className={`min-h-96 min-w-0 rounded-xl border p-4 transition ${
         status === 'Awaiting Input' ? 'bg-peach-light' : 'bg-cream'
       } ${isOver ? 'border-espresso' : 'border-sand'} ${disabled ? 'opacity-50' : ''}`}
     >

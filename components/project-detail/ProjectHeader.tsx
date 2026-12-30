@@ -131,7 +131,7 @@ export function ProjectHeader({
         </div>
       </div>
 
-      <nav className="mt-8 flex gap-6 border-b border-sand" aria-label="Project sections">
+      <nav className="mt-8 flex gap-4 overflow-x-auto border-b border-sand sm:gap-6" aria-label="Project sections">
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id;
 
@@ -140,7 +140,7 @@ export function ProjectHeader({
               key={tab.id}
               type="button"
               onClick={() => onTabChange(tab.id)}
-              className={`border-b-2 px-1 pb-3 text-sm font-semibold transition ${
+              className={`whitespace-nowrap border-b-2 px-1 pb-3 text-sm font-semibold transition ${
                 isActive
                   ? 'border-peach text-espresso'
                   : 'border-transparent text-warm-gray hover:text-espresso'

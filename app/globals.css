@@ -17,5 +17,5 @@ html {
 }
 
 body {
-  @apply min-h-screen m-0 bg-cream text-espresso;
+  @apply min-h-screen m-0 break-words bg-cream text-espresso;
 }
