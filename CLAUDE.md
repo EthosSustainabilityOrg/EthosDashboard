@@ -238,10 +238,11 @@ from behavioral changes, so a real diff is never buried in noise.
 ## Known constraints
 - npm SSL broken on the local Windows machine — use Codespaces
 - `@supabase/ssr` type shim at `types/supabase-ssr.d.ts` (real package installed on Vercel)
-- Slack OAuth not wired — Connect Slack button disabled, and the Slack gate in the
-  onboarding completion check is commented out in three places (the OpenSign webhook,
-  the orientation-progress route, and the onboarding checklist UI). Uncomment all three
-  together, or `completed_at` and the checklist will disagree about who is done.
+- Slack OAuth is built but not set up: it needs the Slack app settings and Vercel variables
+  under "Needs Decision" in `docs/SESSION_STATE.md`. Onboarding cannot finish without Slack.
+  That gate is in four places (the OpenSign webhook, the orientation-progress route,
+  `completeOnboardingIfReady()`, and the checklist UI). Change all four together, or
+  `completed_at` and the checklist will disagree about who is done.
 - OpenSign templates not created — waiver/consent flow not testable. Separately, the
   client and webhook are wrong against the real API in four places and the webhook does
   not read `payload.event` at all, so `viewed` currently counts as `signed`. See

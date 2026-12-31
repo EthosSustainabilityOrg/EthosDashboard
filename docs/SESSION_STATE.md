@@ -1575,6 +1575,86 @@ Onboarding (`ca32a44`), all at phone width:
 
 ---
 
+## 2026-12-31 — Slack connect and the Slack gate
+
+**Hold the fork sync until Slack is set up** (see Needs Decision below), as well as for the
+OpenSign templates. Without it, nobody can finish onboarding.
+
+### What changed
+
+`1b3bd3e`:
+- **Connect Slack works.** The checklist button goes to Slack and back to `/pending/slack`
+  (new), which posts the code to the existing `POST /api/onboarding/connect-slack`. That route
+  now uses Sign in with Slack (`lib/slack-oauth.ts`). It asks for `openid` only, so no name,
+  email or photo is requested, and only the Slack user id is stored.
+- The member's workspace must match the bot's. Without that check, an account from any Slack
+  workspace would pass. No new variable: the bot token identifies our workspace.
+- **The gate is back** in the OpenSign webhook, the orientation route and the checklist. In the
+  webhook that is the one commented-out line and its TODO; nothing else there changed.
+- **Slack can now be the last step**, because `04` and `06` let a member skip a failed sign-in.
+  `completeOnboardingIfReady()` in `lib/onboarding.ts` then sets `completed_at`, unlocks an
+  approved member, and notifies the Lead and Board. It writes only when orientation is done and
+  waiver and consent are both signed. `GET /api/onboarding/me` also calls it, in case
+  Slack and the guardian's signature land at the same moment and miss each other.
+- Orientation follows Slack again, but opens if the member skips a failed sign-in, or if the
+  Slack variables are not set.
+- A Slack failure writes a `Slack Connect Failed` system log and sends the reminder in `06`, at
+  most once a day (the limit is a choice made here).
+- Spec updated in `13_api_spec_part2.md`; the known constraint in `CLAUDE.md` corrected.
+
+### What was verified
+
+- `node scripts/check.mjs` passes, including 15 new tests in `tests/slack.test.mjs` that run the
+  real routes against stubs. CLAUDE.md auth grep: zero hits.
+- In a browser, against a local fake Supabase and fake Slack: the button's Slack URL, a forged
+  `state` (nothing stored), a Slack outage, the wrong workspace, and success. The checklist at
+  desktop and 375px, and with the Slack variables unset at 375px.
+- The Slack API contract was read from docs.slack.dev on 2026-12-31.
+- **No request was sent to Slack**, and nothing ran against the live database.
+
+### What is still open
+
+- One real connection once the Slack app is set up. Also check it on a phone: if Slack opens in
+  its own app and returns to a different browser, the member is told to try again.
+- Announcement DMs still go one at a time (see the 2026-12-16 second round). Fine at current
+  size; revisit before hundreds of members opt in.
+- `notifyReviewers` in `lib/onboarding.ts` repeats `notifyReadyForReview` in the OpenSign
+  webhook. Merge them when that file is next open; it was off limits for this task.
+
+### Needs Decision: Slack app settings and Vercel variables
+**Flagged:** 2026-12-31. **Blocks** connecting Slack, and so finishing onboarding. No values
+were invented.
+
+- In the Slack app, under OAuth & Permissions, add the redirect URL
+  `https://ethosdashboard.vercel.app/pending/slack`. Add one per other address people sign in on.
+- The app must be installed in the Ethos workspace, for the bot token. The bot scopes the
+  existing code should need are `chat:write`, `im:write` and `channels:manage`. These were not
+  checked against Slack's docs; confirm them while setting up.
+- In Vercel, set `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET` and `SLACK_BOT_TOKEN`, then redeploy.
+  All three are needed before the button appears. `SLACK_SIGNING_SECRET` is only for the
+  announcement and project-update webhooks.
+
+### Needs Decision: Slack access before approval
+**Flagged:** 2026-12-31. **Blocks** setting `org_settings.slack_invite_link`.
+
+The docs disagree. `05:116` puts joining Slack in onboarding, before anyone has reviewed the
+applicant. `04:38` says members are added on approval. The checklist follows `05`, so once the
+link is set, **any applicant can join a workspace of minors before review**. Nothing shows
+until it is set. The setting is also readable by every signed-in user through
+`GET /api/org-settings`.
+- **Option A:** set the link. Matches the onboarding order as written.
+- **Option B, recommended:** move Slack after approval, so only reviewed people join. Needs a
+  change to the step order, which `03` and `05` fix.
+
+### Needs Decision: connecting Slack outside onboarding
+**Flagged:** 2026-12-31. **Not blocking.**
+
+The button exists only on the onboarding checklist. Board and Lead accounts made by hand, and
+members who finished before this change, have no way to connect, so they get no Slack DMs. A
+Connect Slack row on the account page would fix it; no doc describes one.
+
+---
+
 ## Known remaining issues
 
 - ✅ Project delete implemented 2026-10-04, conditional, and specified at `13_api_spec_part1.md:419` — see "Needs Decision"
@@ -1583,7 +1663,7 @@ Onboarding (`ca32a44`), all at phone width:
 - ✅ Past shifts rejected, 2026-10-29 (decision on issue #7). The wizard step, wizard save, and EditProjectForm add/save refuse a start time before the browser's current local time; `POST` and `PATCH` shift routes refuse one that is past in every timezone (>12h behind as UTC). Helpers in `lib/shift-time.ts`. This removes the main path to the old wizard edge case (add a past shift, save, remove it). It can still happen if a shift starts while the wizard is open; the save-time recheck then tells the Lead to change or remove it. Verified: typecheck, lint (no new warnings), and 8 scripted cases against `lib/shift-time.ts`. Not verified in a browser
 - ✅ Closed projects no longer count as active, 2026-10-29 (decision on issue #2). Both active-application queries, `POST /api/applications` and `PATCH /api/applications/:id/approve`, now filter `projects.closed_at IS NULL` through the existing `!inner` join. Affects the 3-project cap and the HQ rule. Verified by typecheck only; the embedded-filter syntax has not been run against the live database
 - **Timezone bug, pre-existing, not fixed (issue to open).** Shift times are stored as timezone-less wall-clock strings (`TIMESTAMP`, sent raw from `datetime-local`), but the shift PATCH and DELETE routes compare them to UTC `now`. For a Lead behind UTC, a shift starting within their UTC offset (up to 7–8h in the US) is treated as already passed and cannot be edited or removed. A real fix stores `TIMESTAMPTZ` and needs a data migration with a decision about what timezone existing rows were entered in
-- Notification delivery wired 2026-12-16 (`cdcf3b0`, `e00fc20`, `3859dd2`, pushed 2026-12-17). `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` are set in Vercel as of 2026-12-22, but no email is delivered until the domain is verified in Resend, and no Slack DM until Slack OAuth populates `slack_user_id`. Exceptions: the OpenSign webhook and resend-parental-consent (see the 2026-12-16 section). Not runtime-tested
+- Notification delivery wired 2026-12-16 (`cdcf3b0`, `e00fc20`, `3859dd2`, pushed 2026-12-17). `RESEND_API_KEY` and `RESEND_FROM_ADDRESS` are set in Vercel as of 2026-12-22, but no email is delivered until the domain is verified in Resend, and no Slack DM until the Slack app is set up and members connect (built 2026-12-31). Exceptions: the OpenSign webhook and resend-parental-consent (see the 2026-12-16 section). Not runtime-tested
 - Notification opt-outs, announcement card and announcement fan-out 2026-12-16 (`cb4dcb3` to `6159621`, pushed 2026-12-17). Migration 030 applied 2026-12-22. Not runtime-tested
 - ✅ Announcements sync skips thread replies and channel notices, 2026-12-16 (`26ecf3a`). Rows synced before that are untouched
 - ✅ OpenSign header, endpoint, auth, `objectId` and event gate fixed 2026-12-17 (`bd2f728`). The request body, signer roles and error text were fixed 2026-12-29 from OpenSign's published schema; not yet confirmed by a real call
@@ -1597,6 +1677,7 @@ Onboarding (`ca32a44`), all at phone width:
 
 **Do not sync the fork past `88ae809` until the OpenSign templates exist.** `71316d5` sends the
 waiver automatically, and without templates every send fails. See the 2026-12-29 section.
+Since 2026-12-31 the Slack app must be set up first too; see that section.
 
 1. Chapter model decisions. **Decided 2026-10-12:** Board approves every role request (open decision 2). **Decided 2026-10-18:** open decision 4. Every chapter may fundraise for its own budget, report-only and shown on the dashboard; HQ money needs Board approval via a fund request; events always need HQ approval. So `Standalone` is a label with no behavioural branch. Adds an undesigned per-chapter budget ledger to Phase 3. **Decided 2026-10-29:** all remaining open decisions (1, 3, 5, 6, 7): activities get their own table; the 3-project cap stays on projects only; terms expire automatically; Chapter Head is its own seat above President (may be the same person), and acts when the President seat is empty, then the VP; no dues for any member; the President verifies membership. The plan's officer model was reworked to match (Chapter Head seat replaces the `is_chapter_lead` flag; `ended_at` added). **Decided 2026-11-03:** officer terms end on the first June 30 after approval, org-wide, "for now". No chapter-model decisions remain open. Phase 1 can start
    - OpenSign fix started 2026-10-12, no code changed. Confirmed against docs.opensignlabs.com: base URL `https://app.opensignlabs.com/api/v1.2`, `x-api-token` header, `POST /createdocument/:template_id`, webhook header `x-webhook-signature` (HMAC-SHA256 hex), events `created`/`viewed`/`signed`/`completed`/`declined`, payload carries `objectId`. **Not confirmed:** the createdocument request body (signer/role fields) and its response field names; the public docs page leaves both blank. Get them from the Debug UI or a sandbox call before writing the client
@@ -1609,7 +1690,8 @@ waiver automatically, and without templates every send fails. See the 2026-12-29
 
 ## Manual setup still needed
 
-- Set `org_settings.slack_invite_link` in Supabase
+- Slack app redirect URL and Vercel variables: see the 2026-12-31 Needs Decision entry
+- Set `org_settings.slack_invite_link` in Supabase, once "Slack access before approval" is decided
 - Set `org_settings.slack_announcements_channel_id` in Supabase
 - Create OpenSign document templates: the waiver with one role named `Volunteer`, the consent with one named `Guardian`
 - OpenSign sandbox testing: set `OPENSIGN_ENV` to `sandbox` in Vercel and redeploy. Remove it before going live
@@ -1627,4 +1709,9 @@ the 2026-12-17 cleanup section).
 
 The two from the 2026-12-27 kanban work are answered and built: closed-project tasks stay
 off My Work and Home behind a "Show closed" toggle, and there is no live syncing for now
-(the boards refetch when the tab regains focus). Nothing open.
+(the boards refetch when the tab regains focus).
+
+Open, from the 2026-12-31 Slack work (details in that section):
+1. Should applicants join Slack before or after they are approved?
+2. Who sets up the Slack app and the three Vercel variables?
+3. Should the account page get a Connect Slack button for people already past onboarding?

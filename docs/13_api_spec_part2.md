@@ -187,12 +187,14 @@ Complete Slack OAuth and store slack_user_id.
 }
 ```
 **Logic:**
-- Exchanges Slack OAuth code for access token using Slack API
-- Retrieves slack_user_id from Slack identity
+- Exchanges the code with Sign in with Slack (`openid.connect.token`, scope `openid` only), using `/pending/slack` on the request's own host as the redirect URL
+- Retrieves slack_user_id from `openid.connect.userInfo`. The member's workspace must be the bot's workspace (`auth.test`)
 - Stores slack_user_id on users record
 - Sets slack_connected = true and slack_connected_at = now on onboarding record
-- If user not yet in Ethos workspace: Slack bot invites them before storing ID
-**Errors:** UNAUTHORIZED, INTEGRATION_ERROR (Slack OAuth failed)
+- If every other step is already done: sets completed_at, unlocks an approved member, and notifies the Lead and Board
+- If user not yet in Ethos workspace: the checklist links to `org_settings.slack_invite_link`. A bot cannot invite people to a workspace outside Slack's Enterprise plans (amended 2026-12-31)
+- If Slack fails: logged to system_logs, and the member is reminded at most once per 24 hours
+**Errors:** UNAUTHORIZED, VALIDATION_ERROR (no code), NOT_FOUND (no onboarding record), CONFLICT (different workspace, or Slack account already connected to someone else), INTEGRATION_ERROR (Slack OAuth failed)
 
 ---
 
