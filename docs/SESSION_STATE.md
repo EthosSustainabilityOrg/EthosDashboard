@@ -1684,6 +1684,43 @@ Connect Slack row on the account page would fix it; no doc describes one.
 
 ---
 
+## 2026-12-31 — Tighten application, directory and task policies
+
+**Migration 032 is written, not applied.** Gautham runs it in the Supabase SQL editor, after 031.
+
+### What changed
+
+- `supabase/migrations/032_tighten_application_directory_task_policies.sql`: a new application
+  starts pending with its review fields empty; the `users_directory` view needs a sign-in and
+  follows the `users` policies; direct task updates are limited to `status`.
+- `supabase/checks/032_application_directory_task_policies.sql`: a read-only query to run before
+  and after.
+- `00_index.md`, `03_data_model.md` and `12_security.md` updated to match. No app code changed;
+  none needed to.
+
+### What was verified
+
+- Every database call in `app`, `lib` and `components` was listed by script. All writes to
+  `applications` and `tasks` use the service role client, in API routes. Pages only read them, and
+  those select policies are unchanged. Nothing uses `users_directory`; the directory page goes
+  through `GET /api/users/directory`.
+- **Run on a scratch local Postgres 16** (WSL, with stand-ins for Supabase's roles and `auth`
+  functions): migrations 000 to 031, then 032. The check showed CHANGE before and all OK after.
+  25 cases run as each role gave the expected result before and after, including the writes the
+  API routes make. 032 undid itself in both forced mismatches, and is safe to re-run. 031 and its
+  check also still pass after it.
+- `node scripts/check.mjs` passes.
+- **Nothing was run against the live database.** The app itself was not run against 032.
+
+### What is still open
+
+- Run the 032 check, then 032, then the check again, after 031 is done. It does not depend on a
+  deploy or fork sync.
+- After it: submit an application, move a task as a member, edit a task as a Lead, and open the
+  directory.
+
+---
+
 ## Known remaining issues
 
 - ✅ Project delete implemented 2026-10-04, conditional, and specified at `13_api_spec_part1.md:419` — see "Needs Decision"
@@ -1720,6 +1757,7 @@ Since 2026-12-31 the Slack app must be set up first too; see that section.
 ## Manual setup still needed
 
 - Apply migration 031, with `supabase/checks/031_own_row_updates.sql` before and after
+- Then apply migration 032, with `supabase/checks/032_application_directory_task_policies.sql` before and after
 - Slack app redirect URL and Vercel variables: see the 2026-12-31 Needs Decision entry
 - Set `org_settings.slack_invite_link` in Supabase, once "Slack access before approval" is decided
 - Set `org_settings.slack_announcements_channel_id` in Supabase
@@ -1745,3 +1783,7 @@ Open, from the 2026-12-31 Slack work (details in that section):
 1. Should applicants join Slack before or after they are approved?
 2. Who sets up the Slack app and the three Vercel variables?
 3. Should the account page get a Connect Slack button for people already past onboarding?
+
+Open, from the 2026-12-31 policy work:
+4. The app writes applications and tasks only through API routes. Should direct writes to those two
+   tables be removed altogether, as 031 does for `onboarding`?

@@ -110,11 +110,11 @@ Entities defined in 03_data_model.md (v2.2). Migration 027_constraints.sql adds 
 ## Known Issues Caught During Migration Review
 
 1. **000_jwt_hook.sql** — manual step required after running: Supabase Dashboard → Authentication → Hooks → Custom Access Token → set to `public.custom_access_token_hook`
-2. **003_users.sql** — guardian fields (guardian_email, guardian_phone, date_of_birth) excluded from users_directory view. Directory API must query the view not the base table for non-Board users.
+2. **003_users.sql** — guardian fields (guardian_email, guardian_phone, date_of_birth) excluded from users_directory view. The directory API reads users with the service role and returns only non-sensitive fields; since migration 032 the view follows the users policies, so it is not a directory listing for members.
 3. **006_projects.sql** — anon policy scoped to is_published only. Lead policy scoped to created_by only (not chapter-wide).
 4. **009_applications.sql** — migration order: fundraising_contacts before donations (dependency fix applied).
 5. **010_onboarding.sql** — first generated version had corrupted CHECK constraint. Regenerated clean.
-6. **011_tasks.sql** — member UPDATE policy allows all fields at RLS level. Status-only restriction and Awaiting Input block enforced in API PATCH /api/tasks/:task_id.
+6. **011_tasks.sql** — direct updates are limited to status by a column grant (migration 032). Awaiting Input block enforced in API PATCH /api/tasks/:task_id.
 7. **027_constraints.sql** — must run after all 26 other migrations. Removes directory_profiles.is_visible column.
 
 ## Fields Added After v2.1 (now in v2.2)

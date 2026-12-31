@@ -71,9 +71,9 @@ Every table has RLS enabled. No table is left with default allow-all.
 
 #### users
 - SELECT: user reads own record. Board reads all. supabase_auth_admin reads all (for JWT hook).
-- SELECT (directory): non-Board users query users_directory view (sensitive fields excluded — no guardian_email, guardian_phone, date_of_birth)
+- SELECT (directory): through GET /api/users/directory, which uses the service role and returns no guardian or date of birth fields
 - UPDATE: user updates own first name, last name and guardian name, email and phone (column grants, migration 031). All other fields, including Board role changes, go through API routes using the service role.
-- users_directory view: read-only (migration 031)
+- users_directory view: read-only (migration 031). Signed-in users only, and it follows the SELECT policies above (migration 032). The app does not use it.
 - INSERT: service role only (Supabase Auth signup flow)
 - DELETE: no policy — Board only via Supabase dashboard
 
@@ -110,7 +110,7 @@ Every table has RLS enabled. No table is left with default allow-all.
 
 #### applications
 - SELECT: user reads own. Project Lead reads applications to own projects (EXISTS on projects.created_by). Board reads all.
-- INSERT: any authenticated user (limits enforced in API)
+- INSERT: any authenticated user, own row, as a new pending application (migration 032). Limits enforced in API.
 - UPDATE: Project Lead (own project applications). Board (any). Members have NO UPDATE policy — withdrawal via service role in API.
 - DELETE: no policy — archived only
 
@@ -123,7 +123,7 @@ Every table has RLS enabled. No table is left with default allow-all.
 #### tasks
 - SELECT: approved members on the project (EXISTS on applications). Project Lead (created_by). Board.
 - INSERT: Project Lead (own project). Board.
-- UPDATE: member (own assigned tasks — all fields at RLS level, status-only restriction enforced in API). Project Lead (own project tasks). Board (any).
+- UPDATE: status only (column grant, migration 032). Member (own assigned tasks). Project Lead (own project tasks). Board (any). All other fields go through API routes using the service role.
 - DELETE: Project Lead (own project). Board.
 
 #### badges
@@ -329,6 +329,7 @@ Before launch, the following must be verified:
 - [ ] Board role confirmed cannot demote another Board member via UI
 - [ ] policy_acknowledgment cascade reset tested on document update
 - [ ] users_directory view confirmed excludes guardian_email, guardian_phone, date_of_birth
+- [ ] Migrations 031 and 032 applied, with every row of their checks in supabase/checks showing OK
 - [ ] 027_constraints.sql confirmed run after all other migrations
 - [ ] Verify UNIQUE constraints on users.personal_email, ethos_email, slack_user_id
 - [ ] Verify UNIQUE constraint on user_auth.google_account_email
