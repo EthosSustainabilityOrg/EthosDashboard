@@ -9,9 +9,13 @@ import type { Onboarding } from '@/types/onboarding';
 import { Button } from '@/components/ui/Button';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { formatDate } from '@/lib/format-date';
+import { startSlackConnect } from '@/lib/slack-connect-client';
 
 type OnboardingChecklistProps = {
   onboarding: Onboarding;
+  /** Null when the Slack app is not set up, so there is nothing to connect to. */
+  slackClientId: string | null;
+  slackInviteLink: string | null;
 };
 
 type ReminderResponse = {
@@ -55,7 +59,11 @@ function formatNextAllowedAt(value: string) {
   });
 }
 
-export function OnboardingChecklist({ onboarding }: OnboardingChecklistProps) {
+export function OnboardingChecklist({
+  onboarding,
+  slackClientId,
+  slackInviteLink,
+}: OnboardingChecklistProps) {
   const [message, setMessage] = useState('');
   const [isSendingReminder, setIsSendingReminder] = useState(false);
 
@@ -72,9 +80,11 @@ export function OnboardingChecklist({ onboarding }: OnboardingChecklistProps) {
   const orientationDone = onboarding.orientation_completed_at !== null;
   const waiverDone = onboarding.waiver_status === 'Signed';
   const parentalConsentDone = onboarding.parental_consent_status === 'Signed';
-  // TODO: re-enable Slack gate when Slack OAuth is wired
-  const orientationActive = !orientationDone;
-  const allPreReviewDone = orientationDone && waiverDone && parentalConsentDone;
+  // Orientation follows Slack, but a member who skipped a failed Slack sign-in, or whose
+  // Slack step is unavailable, can carry on. Slack is still required to finish.
+  const orientationActive =
+    !orientationDone && (slackDone || !slackClientId || onboarding.orientation_started_at !== null);
+  const allPreReviewDone = slackDone && orientationDone && waiverDone && parentalConsentDone;
 
   async function sendReminder() {
     setMessage('');
@@ -111,9 +121,25 @@ export function OnboardingChecklist({ onboarding }: OnboardingChecklistProps) {
     {
       label: 'Connect Slack account',
       status: slackDone ? 'done' : 'active',
-      action: slackDone ? undefined : (
-        <Button variant="primary" size="sm" disabled>
-          Coming soon
+      detail: slackDone ? undefined : !slackClientId ? (
+        'Slack is not available right now. Continue with orientation and come back to this step.'
+      ) : slackInviteLink ? (
+        <>
+          Not in the Ethos Slack yet?{' '}
+          <a
+            className="underline underline-offset-2 hover:text-espresso"
+            href={slackInviteLink}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Join it first
+          </a>
+          , then connect.
+        </>
+      ) : undefined,
+      action: slackDone || !slackClientId ? undefined : (
+        <Button variant="primary" size="sm" onClick={() => startSlackConnect(slackClientId)}>
+          Connect Slack
         </Button>
       ),
     },

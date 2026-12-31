@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { requireAuth } from '@/lib/api-auth';
+import { completeOnboardingIfReady } from '@/lib/onboarding';
 import type { ApiResponse } from '@/types/api';
 import type { Onboarding, OrientationProgress } from '@/types/onboarding';
 
@@ -112,6 +113,16 @@ export async function GET(req: NextRequest): Promise<NextResponse<ApiResponse<On
       }
 
       onboardingRow = createdOnboarding;
+    }
+
+    // Slack connecting and the guardian signing at the same moment can each miss the
+    // other, leaving every step done but onboarding unfinished. Finish it here.
+    if (
+      !onboardingRow.completed_at &&
+      onboardingRow.slack_connected &&
+      onboardingRow.parental_consent_status === 'Signed'
+    ) {
+      onboardingRow.completed_at = await completeOnboardingIfReady(auth.userId);
     }
 
     // 3. Return API shape with orientation_progress parsed from TEXT to object

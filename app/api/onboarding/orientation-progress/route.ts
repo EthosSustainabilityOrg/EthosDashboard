@@ -143,9 +143,8 @@ export async function PATCH(req: NextRequest): Promise<NextResponse<ApiResponse<
     // Orientation is normally finished before the waiver unlocks, but a member can
     // re-open a chapter and re-complete it after signing. When that makes orientation
     // the last outstanding step, this is where onboarding finishes.
-    // TODO: re-enable Slack gate when Slack OAuth is wired
     const preReviewComplete =
-      // onboarding.slack_connected &&
+      onboarding.slack_connected &&
       orientationCompletedAt !== null &&
       onboarding.waiver_status === 'Signed' &&
       onboarding.parental_consent_status === 'Signed';

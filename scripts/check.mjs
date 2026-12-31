@@ -36,7 +36,7 @@ const typegen = await run('next typegen', ['node_modules/next/dist/bin/next', 't
 const rest = await Promise.all([
   run('typecheck', ['node_modules/typescript/lib/tsc.js', '--noEmit']),
   run('eslint', ['node_modules/eslint/bin/eslint.js', '.']),
-  run('tests', ['--test', 'tests/opensign.test.mjs']),
+  run('tests', ['--test', 'tests/opensign.test.mjs', 'tests/slack.test.mjs']),
 ]);
 
 const passed = typegen && rest.every(Boolean);

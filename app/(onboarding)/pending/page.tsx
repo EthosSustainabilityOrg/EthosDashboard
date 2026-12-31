@@ -5,6 +5,7 @@ import type { ApiResponse } from '@/types/api';
 import type { Application } from '@/types/applications';
 import type { Onboarding } from '@/types/onboarding';
 import { OnboardingChecklist } from '@/components/onboarding/OnboardingChecklist';
+import { getSlackClientId } from '@/lib/slack-oauth';
 
 type ApplicationsResponse = {
   applications: Application[];
@@ -98,9 +99,20 @@ export default async function PendingPage() {
     redirect('/home');
   }
 
+  const { data: inviteSetting } = await supabase
+    .from('org_settings')
+    .select('value')
+    .eq('key', 'slack_invite_link')
+    .maybeSingle();
+  const inviteLink = inviteSetting?.value;
+
   return (
     <div className="mx-auto w-full max-w-3xl px-4 sm:px-8 py-10">
-      <OnboardingChecklist onboarding={onboardingBody.data} />
+      <OnboardingChecklist
+        onboarding={onboardingBody.data}
+        slackClientId={getSlackClientId()}
+        slackInviteLink={inviteLink?.startsWith('https://') ? inviteLink : null}
+      />
     </div>
   );
 }

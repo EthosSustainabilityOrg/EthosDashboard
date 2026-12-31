@@ -4,7 +4,11 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
-import { requireAuth } from '@/lib/api-auth';
+import { apiError, requireAuth } from '@/lib/api-auth';
+import { notify } from '@/lib/notifications';
+import { completeOnboardingIfReady } from '@/lib/onboarding';
+import { SlackConnectError, identifySlackUser } from '@/lib/slack-oauth';
+import { SLACK_CALLBACK_PATH } from '@/lib/slack-connect-client';
 import type { ApiResponse } from '@/types/api';
 
 type ConnectSlackResponse = {
@@ -12,143 +16,124 @@ type ConnectSlackResponse = {
   slack_connected: boolean;
 };
 
-type ConnectSlackInput = {
-  slack_code: string;
-};
+const UNIQUE_VIOLATION = '23505';
+const REMINDER_SUBJECT = 'Connect your Slack account';
+const REMINDER_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
-type SlackOAuthSuccess = {
-  ok: true;
-  authed_user: {
-    id: string;
-  };
-};
+const EXPIRED_MESSAGE = 'That Slack sign-in expired. Please try connecting again.';
+const WRONG_WORKSPACE_MESSAGE =
+  'You signed in to a different Slack workspace. Choose the Ethos workspace and try again.';
+const UNAVAILABLE_MESSAGE =
+  'Slack could not be reached. You can continue with orientation and connect Slack later.';
 
-type SlackOAuthFailure = {
-  ok: false;
-  error?: string;
-};
-
-function isConnectSlackInput(value: unknown): value is ConnectSlackInput {
-  if (!value || typeof value !== 'object') return false;
-  const body = value as Record<string, unknown>;
-  return typeof body.slack_code === 'string' && body.slack_code.trim().length > 0;
+function readSlackCode(value: unknown): string | null {
+  if (!value || typeof value !== 'object') return null;
+  const code = (value as Record<string, unknown>).slack_code;
+  return typeof code === 'string' && code.trim() ? code.trim() : null;
 }
 
-function isSlackOAuthSuccess(value: unknown): value is SlackOAuthSuccess {
-  if (!value || typeof value !== 'object') return false;
-
-  const response = value as Record<string, unknown>;
-  const authedUser = response.authed_user as Record<string, unknown> | undefined;
-
-  return response.ok === true && typeof authedUser?.id === 'string';
+/** Must equal the address the browser sent to Slack, which it built from its own origin. */
+function callbackUrl(req: NextRequest): string {
+  const protocol = req.headers.get('x-forwarded-proto') ?? req.nextUrl.protocol.replace(':', '');
+  const host = req.headers.get('host') ?? req.nextUrl.host;
+  return `${protocol}://${host}${SLACK_CALLBACK_PATH}`;
 }
 
-function isSlackOAuthFailure(value: unknown): value is SlackOAuthFailure {
-  if (!value || typeof value !== 'object') return false;
-  const response = value as Record<string, unknown>;
-  return response.ok === false;
+async function logSlackFailure(userId: string, message: string): Promise<void> {
+  await supabaseAdmin.from('system_logs').insert({
+    integration: 'Slack',
+    error_type: 'Slack Connect Failed',
+    error_message: message,
+    affected_user_id: userId,
+    resolved: false,
+  });
 }
 
-export async function POST(req: NextRequest): Promise<NextResponse<ApiResponse<ConnectSlackResponse>>> {
+/** docs/06: a failed connection sends a reminder. At most one a day, however often they retry. */
+async function remindToConnect(userId: string): Promise<void> {
+  const { data: recent, error } = await supabaseAdmin
+    .from('notifications')
+    .select('notification_id')
+    .eq('user_id', userId)
+    .eq('subject', REMINDER_SUBJECT)
+    .gte('sent_at', new Date(Date.now() - REMINDER_INTERVAL_MS).toISOString())
+    .limit(1)
+    .maybeSingle();
+  if (error || recent) return;
+
+  notify({
+    userId,
+    eventType: 'Onboarding Step',
+    subject: REMINDER_SUBJECT,
+    body: 'We could not connect your Slack account. You can carry on with your other onboarding steps, then open the Ethos app and choose Connect Slack to try again. Slack must be connected before onboarding can finish.',
+  });
+}
+
+export async function POST(
+  req: NextRequest,
+): Promise<NextResponse<ApiResponse<ConnectSlackResponse>>> {
   try {
-    // 1. Verify Auth
     const auth = await requireAuth(req);
     if (auth instanceof NextResponse) return auth;
 
-    // 2. Validate Body
-    const rawBody: unknown = await req.json().catch(() => null);
-    if (!isConnectSlackInput(rawBody)) {
-      return NextResponse.json(
-        { data: null, error: { code: 'VALIDATION_ERROR', message: 'A Slack authorization code is required' } },
-        { status: 400 }
-      );
+    const code = readSlackCode(await req.json().catch(() => null));
+    if (!code) return apiError('VALIDATION_ERROR', 'A Slack authorization code is required', 400);
+
+    // Checked first so that nothing is stored for someone with no checklist to update.
+    const { data: existing } = await supabaseAdmin
+      .from('onboarding')
+      .select('onboarding_id')
+      .eq('user_id', auth.userId)
+      .maybeSingle();
+    if (!existing) return apiError('NOT_FOUND', 'Onboarding record not found', 404);
+
+    let slackUserId: string;
+    try {
+      slackUserId = await identifySlackUser(code, callbackUrl(req));
+    } catch (error) {
+      if (!(error instanceof SlackConnectError)) throw error;
+      if (error.reason === 'expired') return apiError('INTEGRATION_ERROR', EXPIRED_MESSAGE, 502);
+      if (error.reason === 'wrong_workspace') return apiError('CONFLICT', WRONG_WORKSPACE_MESSAGE, 409);
+
+      await logSlackFailure(auth.userId, error.message);
+      await remindToConnect(auth.userId);
+      return apiError('INTEGRATION_ERROR', UNAVAILABLE_MESSAGE, 502);
     }
 
-    const slackClientId = process.env.SLACK_CLIENT_ID;
-    const slackClientSecret = process.env.SLACK_CLIENT_SECRET;
-
-    if (!slackClientId || !slackClientSecret) {
-      return NextResponse.json(
-        { data: null, error: { code: 'INTEGRATION_ERROR', message: 'Slack OAuth is not configured' } },
-        { status: 502 }
-      );
-    }
-
-    // 3. Exchange Slack OAuth Code
-    const slackResponse = await fetch('https://slack.com/api/oauth.v2.access', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        code: rawBody.slack_code,
-        client_id: slackClientId,
-        client_secret: slackClientSecret,
-      }),
-    });
-
-    const slackData: unknown = await slackResponse.json().catch(() => null);
-
-    if (!slackResponse.ok || !isSlackOAuthSuccess(slackData)) {
-      const slackError = isSlackOAuthFailure(slackData) && slackData.error
-        ? slackData.error
-        : 'Slack OAuth exchange failed';
-
-      return NextResponse.json(
-        { data: null, error: { code: 'INTEGRATION_ERROR', message: slackError } },
-        { status: 502 }
-      );
-    }
-
-    const slackUserId = slackData.authed_user.id;
-    const now = new Date().toISOString();
-
-    // 4. Store Slack user ID on users
-    const { error: userUpdateError } = await supabaseAdmin
+    const { error: userError } = await supabaseAdmin
       .from('users')
       .update({ slack_user_id: slackUserId })
       .eq('user_id', auth.userId);
 
-    if (userUpdateError) {
-      return NextResponse.json(
-        { data: null, error: { code: 'VALIDATION_ERROR', message: userUpdateError.message } },
-        { status: 400 }
-      );
+    if (userError?.code === UNIQUE_VIOLATION) {
+      return apiError('CONFLICT', 'That Slack account is already connected to another member.', 409);
     }
 
-    // 5. Mark onboarding Slack step complete
-    const { data: onboarding, error: onboardingUpdateError } = await supabaseAdmin
-      .from('onboarding')
-      .update({
-        slack_connected: true,
-        slack_connected_at: now,
-      })
-      .eq('user_id', auth.userId)
-      .select('slack_connected')
-      .maybeSingle();
+    const { data: onboarding, error: onboardingError } = userError
+      ? { data: null, error: userError }
+      : await supabaseAdmin
+          .from('onboarding')
+          .update({ slack_connected: true, slack_connected_at: new Date().toISOString() })
+          .eq('user_id', auth.userId)
+          .select('slack_connected')
+          .maybeSingle();
 
-    if (onboardingUpdateError || !onboarding) {
-      return NextResponse.json(
-        {
-          data: null,
-          error: {
-            code: 'NOT_FOUND',
-            message: onboardingUpdateError?.message || 'Onboarding record not found',
-          },
-        },
-        { status: 404 }
+    if (onboardingError || !onboarding) {
+      await logSlackFailure(
+        auth.userId,
+        `Could not save the connection: ${onboardingError?.message ?? 'no onboarding record'}`,
       );
+      return apiError('VALIDATION_ERROR', 'Your Slack connection could not be saved. Please try again.', 500);
     }
+
+    // Slack can be the last step, because a member may skip it and come back.
+    await completeOnboardingIfReady(auth.userId);
 
     return NextResponse.json({
-      data: {
-        slack_user_id: slackUserId,
-        slack_connected: onboarding.slack_connected,
-      },
+      data: { slack_user_id: slackUserId, slack_connected: onboarding.slack_connected },
       error: null,
     });
   } catch {
-    return NextResponse.json(
-      { data: null, error: { code: 'VALIDATION_ERROR', message: 'Internal Server Error' } },
-      { status: 500 }
-    );
+    return apiError('VALIDATION_ERROR', 'Something went wrong. Please try again.', 500);
   }
 }
