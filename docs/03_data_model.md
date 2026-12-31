@@ -246,7 +246,7 @@ Tasks assigned to volunteers within a project.
 
 **Rules:**
 - Members see all tasks on their project
-- Members update status of own assigned tasks only — enforced in API and by a column grant (migration 032)
+- Members update status of own assigned tasks only — enforced in API, which makes every write to this table (migration 033)
 - Members cannot set Awaiting Input — enforced in API
 - Only Project Leads or Board can unblock Awaiting Input tasks
 - Project Leads can create, assign, edit, delete any task on own project including completed

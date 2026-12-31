@@ -114,7 +114,7 @@ Entities defined in 03_data_model.md (v2.2). Migration 027_constraints.sql adds 
 3. **006_projects.sql** — anon policy scoped to is_published only. Lead policy scoped to created_by only (not chapter-wide).
 4. **009_applications.sql** — migration order: fundraising_contacts before donations (dependency fix applied).
 5. **010_onboarding.sql** — first generated version had corrupted CHECK constraint. Regenerated clean.
-6. **011_tasks.sql** — direct updates are limited to status by a column grant (migration 032). Awaiting Input block enforced in API PATCH /api/tasks/:task_id.
+6. **011_tasks.sql** — read-only for signed-in users (migration 033). Status-only rule for members and Awaiting Input block enforced in API PATCH /api/tasks/:task_id.
 7. **027_constraints.sql** — must run after all 26 other migrations. Removes directory_profiles.is_visible column.
 
 ## Fields Added After v2.1 (now in v2.2)

@@ -1721,6 +1721,46 @@ Connect Slack row on the account page would fix it; no doc describes one.
 
 ---
 
+## 2026-12-31 — Remove direct writes to applications and tasks
+
+**Migration 033 is written, not applied.** Gautham runs it in the Supabase SQL editor, after 031
+and 032. He approved this on 2026-12-31.
+
+### What changed
+
+- `supabase/migrations/033_remove_direct_application_task_writes.sql`: signed-in users only read
+  `applications` and `tasks`. The seven write policies are dropped and the write grants revoked.
+  The select policies are not touched.
+- `supabase/checks/033_direct_application_task_writes.sql`: a read-only query to run before and
+  after.
+- `00_index.md`, `03_data_model.md` and `12_security.md` updated to match. No app code changed;
+  none needed to.
+
+### What was verified
+
+- Every database write in the repo was listed again by script: 87, all with the service role client.
+  The 9 on these two tables are all in API routes. The browser and cookie clients only read.
+- **Run on a scratch local Postgres 16** (WSL, with stand-ins for Supabase's roles and `auth`
+  functions): migrations 000 to 032, then 033. The check showed 6 CHANGE rows before and all OK
+  after. 28 cases run as each role gave the expected result before and after, including every kind
+  of write the API routes make. 033 undid itself in all six forced mismatches, and is safe to
+  re-run. The scratch database was deleted.
+- `node scripts/check.mjs` passes.
+- **Nothing was run against the live database.** The app itself was not run against 033.
+
+### What is still open
+
+- Run the 033 check, then 033, then the check again, once 032 is done and its check is all OK. It
+  does not depend on a deploy or fork sync.
+- After 033, the 032 check shows CHANGE on three rows: the insert policy on `applications`, and the
+  update policies and updatable column on `tasks`. That is expected. The 031 check stays all OK.
+- If 032 is ever run again after 033, run 033 again too. Direct writes stay blocked in between, but
+  032 puts back some of what 033 removed.
+- After it: submit and approve an application, move a task as a member, and create, edit and delete
+  a task as a Lead.
+
+---
+
 ## Known remaining issues
 
 - ✅ Project delete implemented 2026-10-04, conditional, and specified at `13_api_spec_part1.md:419` — see "Needs Decision"
@@ -1758,6 +1798,7 @@ Since 2026-12-31 the Slack app must be set up first too; see that section.
 
 - Apply migration 031, with `supabase/checks/031_own_row_updates.sql` before and after
 - Then apply migration 032, with `supabase/checks/032_application_directory_task_policies.sql` before and after
+- Then apply migration 033, with `supabase/checks/033_direct_application_task_writes.sql` before and after
 - Slack app redirect URL and Vercel variables: see the 2026-12-31 Needs Decision entry
 - Set `org_settings.slack_invite_link` in Supabase, once "Slack access before approval" is decided
 - Set `org_settings.slack_announcements_channel_id` in Supabase
@@ -1784,6 +1825,5 @@ Open, from the 2026-12-31 Slack work (details in that section):
 2. Who sets up the Slack app and the three Vercel variables?
 3. Should the account page get a Connect Slack button for people already past onboarding?
 
-Open, from the 2026-12-31 policy work:
-4. The app writes applications and tasks only through API routes. Should direct writes to those two
-   tables be removed altogether, as 031 does for `onboarding`?
+The question from the 2026-12-31 policy work is answered and built: direct writes to `applications`
+and `tasks` are removed altogether, in migration 033.
