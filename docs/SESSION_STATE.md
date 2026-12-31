@@ -1655,6 +1655,35 @@ Connect Slack row on the account page would fix it; no doc describes one.
 
 ---
 
+## 2026-12-31 — Tighten own-row update policies
+
+**Migration 031 is written, not applied.** Gautham runs it in the Supabase SQL editor.
+
+### What changed
+
+- `supabase/migrations/031_tighten_own_row_updates.sql`: signed-in users can update only the
+  five profile fields `PATCH /api/users/me` accepts, on their own row. `onboarding` is written
+  by API routes only, and the `users_directory` view is read-only.
+- `supabase/checks/031_own_row_updates.sql`: a read-only query to run before and after.
+- `12_security.md` updated to match. No app code changed; none needed to.
+
+### What was verified
+
+- Every write in `app`, `lib` and `components` was listed by script. All 24 writes to `users`
+  and `onboarding` already use the service role client, in API routes or `lib` helpers called
+  from them. The browser and cookie clients never write to any table. Nothing in the app uses
+  `users_directory`.
+- `node scripts/check.mjs` passes.
+- **Neither SQL file has been run anywhere.** There is no Postgres on this machine. The
+  migration checks its own result and undoes itself if it does not match.
+
+### What is still open
+
+- Run the check, then 031, then the check again. It does not depend on a deploy or fork sync.
+- After it: change someone's role as Board, and mark an orientation chapter complete.
+
+---
+
 ## Known remaining issues
 
 - ✅ Project delete implemented 2026-10-04, conditional, and specified at `13_api_spec_part1.md:419` — see "Needs Decision"
@@ -1690,6 +1719,7 @@ Since 2026-12-31 the Slack app must be set up first too; see that section.
 
 ## Manual setup still needed
 
+- Apply migration 031, with `supabase/checks/031_own_row_updates.sql` before and after
 - Slack app redirect URL and Vercel variables: see the 2026-12-31 Needs Decision entry
 - Set `org_settings.slack_invite_link` in Supabase, once "Slack access before approval" is decided
 - Set `org_settings.slack_announcements_channel_id` in Supabase

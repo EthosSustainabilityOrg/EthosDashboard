@@ -72,7 +72,8 @@ Every table has RLS enabled. No table is left with default allow-all.
 #### users
 - SELECT: user reads own record. Board reads all. supabase_auth_admin reads all (for JWT hook).
 - SELECT (directory): non-Board users query users_directory view (sensitive fields excluded — no guardian_email, guardian_phone, date_of_birth)
-- UPDATE: user updates own non-sensitive fields. Board updates any record.
+- UPDATE: user updates own first name, last name and guardian name, email and phone (column grants, migration 031). All other fields, including Board role changes, go through API routes using the service role.
+- users_directory view: read-only (migration 031)
 - INSERT: service role only (Supabase Auth signup flow)
 - DELETE: no policy — Board only via Supabase dashboard
 
@@ -116,7 +117,7 @@ Every table has RLS enabled. No table is left with default allow-all.
 #### onboarding
 - SELECT: user reads own. Board reads all.
 - INSERT: service role only (created on first application submission)
-- UPDATE: user (own steps — orientation progress, slack connection). Service role (waiver/consent status via webhooks). Board (any).
+- UPDATE: service role only, through API routes and webhooks (migration 031)
 - DELETE: no policy
 
 #### tasks
